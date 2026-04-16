@@ -27,6 +27,7 @@ export default function Canvas() {
     isSelecting,
     setIsSelecting,
     addToHistory,
+    initProject,
   } = useEditorStore();
 
   const [startPoint, setStartPoint] = useState<{ x: number; y: number } | null>(null);

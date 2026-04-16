@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   Paintbrush,
   Eraser,
-  Rectangle,
+  RectangleVertical,
   Move,
   Droplet,
   Sparkles,
@@ -25,7 +25,7 @@ const tools: { name: Tool; icon: React.ElementType }[] = [
   { name: "move", icon: Move },
   { name: "brush", icon: Paintbrush },
   { name: "eraser", icon: Eraser },
-  { name: "selection", icon: Rectangle },
+  { name: "selection", icon: RectangleVertical },
   { name: "color-picker", icon: Droplet },
 ];
 
