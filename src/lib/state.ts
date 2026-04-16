@@ -245,7 +245,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
 // Initialize layers with canvases on load
 useEditorStore.subscribe((state, prevState) => {
-  if (state.project.layers !== prevState.project.layers) {
+  if (state.project.layers !== prevState.project.layers && state.project.layers.some(l => !l.canvas)) {
     useEditorStore.setState(
       produce((draft: EditorStore) => {
         draft.project.layers = draft.project.layers.map(initializeLayerCanvas);
