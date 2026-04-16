@@ -1,0 +1,242 @@
+"use client";
+
+import React, { useRef, useEffect, useCallback, useState } from "react";
+import { useEditorStore } from "@/lib/state";
+import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
+
+export default function Canvas() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const { toast } = useToast();
+  const {
+    project,
+    activeTool,
+    brush,
+    activeLayerId,
+    canvasState,
+    setCanvasState,
+    updateLayer,
+    setBrushColor,
+    isDrawing,
+    setIsDrawing,
+    isPanning,
+    setIsPanning,
+    selection,
+    setSelection,
+    isSelecting,
+    setIsSelecting,
+    addToHistory,
+  } = useEditorStore();
+
+  const [startPoint, setStartPoint] = useState<{ x: number; y: number } | null>(null);
+
+  const getCanvasCoordinates = (e: React.MouseEvent) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    const { zoom, pan } = canvasState;
+    const x = (e.clientX - rect.left) / zoom - pan.x / zoom;
+    const y = (e.clientY - rect.top) / zoom - pan.y / zoom;
+    return { x, y };
+  };
+
+  const draw = useCallback(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!ctx || !canvas) return;
+
+    const { width, height } = project;
+    canvas.width = containerRef.current?.clientWidth || width;
+    canvas.height = containerRef.current?.clientHeight || height;
+    
+    ctx.fillStyle = "#2a262d"; // A slightly different dark color
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const { zoom, pan } = canvasState;
+    
+    const projectX = (canvas.width - width * zoom) / 2 + pan.x;
+    const projectY = (canvas.height - height * zoom) / 2 + pan.y;
+
+    ctx.save();
+    ctx.translate(projectX, projectY);
+    ctx.scale(zoom, zoom);
+    
+    // Draw checkerboard background for the project area
+    const patternCanvas = document.createElement('canvas');
+    const patternContext = patternCanvas.getContext('2d');
+    const TILE_SIZE = 16;
+    patternCanvas.width = TILE_SIZE * 2;
+    patternCanvas.height = TILE_SIZE * 2;
+    if (patternContext) {
+        patternContext.fillStyle = '#1e1a21';
+        patternContext.fillRect(0, 0, patternCanvas.width, patternCanvas.height);
+        patternContext.fillStyle = '#2a262d';
+        patternContext.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+        patternContext.fillRect(TILE_SIZE, TILE_SIZE, TILE_SIZE, TILE_SIZE);
+        const pattern = ctx.createPattern(patternCanvas, 'repeat');
+        if (pattern) {
+            ctx.fillStyle = pattern;
+            ctx.fillRect(0, 0, width, height);
+        }
+    }
+
+    [...project.layers].reverse().forEach((layer) => {
+      if (layer.visible && layer.canvas) {
+        ctx.globalAlpha = layer.opacity;
+        ctx.globalCompositeOperation = layer.blendMode;
+        ctx.drawImage(layer.canvas, 0, 0);
+      }
+    });
+
+    // Draw selection rectangle
+    if (selection) {
+      ctx.strokeStyle = "rgba(102, 166, 255, 1)";
+      ctx.lineWidth = 1 / zoom;
+      ctx.setLineDash([4 / zoom, 2 / zoom]);
+      ctx.strokeRect(selection.x, selection.y, selection.width, selection.height);
+      ctx.setLineDash([]);
+    }
+
+    ctx.restore();
+  }, [project, canvasState, selection]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if(canvas) {
+        const handleWheel = (e: WheelEvent) => {
+            e.preventDefault();
+            const { zoom } = canvasState;
+            const newZoom = Math.max(0.1, Math.min(10, zoom - e.deltaY * 0.001));
+            setCanvasState({ zoom: newZoom });
+        };
+        canvas.addEventListener('wheel', handleWheel);
+        return () => canvas.removeEventListener('wheel', handleWheel);
+    }
+  }, [canvasState, setCanvasState]);
+
+  useEffect(() => {
+    draw();
+  }, [draw]);
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (e.button === 1 || e.buttons === 4 || e.altKey) {
+      setIsPanning(true);
+      return;
+    }
+    const coords = getCanvasCoordinates(e);
+    setStartPoint(coords);
+    if (activeTool === "brush" || activeTool === "eraser") {
+      setIsDrawing(true);
+      drawOnLayer(coords.x, coords.y, coords.x, coords.y, true);
+    } else if (activeTool === "selection") {
+      setIsSelecting(true);
+      setSelection({ x: coords.x, y: coords.y, width: 0, height: 0 });
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (isPanning) {
+      setCanvasState({ pan: { x: canvasState.pan.x + e.movementX, y: canvasState.pan.y + e.movementY }});
+      return;
+    }
+    const coords = getCanvasCoordinates(e);
+    if (isDrawing && startPoint) {
+      drawOnLayer(startPoint.x, startPoint.y, coords.x, coords.y);
+      setStartPoint(coords);
+    } else if (isSelecting && startPoint) {
+      setSelection({
+        x: Math.min(startPoint.x, coords.x),
+        y: Math.min(startPoint.y, coords.y),
+        width: Math.abs(coords.x - startPoint.x),
+        height: Math.abs(coords.y - startPoint.y),
+      });
+    }
+  };
+
+  const handleMouseUp = () => {
+    if (isDrawing) {
+      addToHistory(project);
+    }
+    setIsDrawing(false);
+    setIsPanning(false);
+    setIsSelecting(false);
+    setStartPoint(null);
+  };
+  
+  const handleMouseClick = (e: React.MouseEvent) => {
+    if (activeTool === 'color-picker') {
+        const { x, y } = getCanvasCoordinates(e);
+        const activeLayer = project.layers.find(l => l.id === activeLayerId);
+        if (activeLayer?.ctx) {
+            const pixel = activeLayer.ctx.getImageData(x, y, 1, 1).data;
+            const color = `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${pixel[3] / 255})`;
+            setBrushColor(color);
+            toast({ title: 'Color Picked', description: `Set brush color to ${color}` });
+        }
+    }
+  }
+
+  const drawOnLayer = (x1: number, y1: number, x2: number, y2: number, isStart = false) => {
+    const activeLayer = project.layers.find(l => l.id === activeLayerId);
+    if (!activeLayer?.ctx) {
+        if (!isDrawing) toast({ title: "No Layer Selected", description: "Please select or create a layer to draw on.", variant: 'destructive'});
+        return;
+    };
+
+    const { ctx } = activeLayer;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    if (activeTool === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = brush.size;
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = brush.color;
+      ctx.lineWidth = brush.size;
+      ctx.globalAlpha = brush.opacity;
+    }
+    
+    ctx.beginPath();
+    if(isStart) {
+        ctx.moveTo(x1, y1);
+    } else {
+        ctx.moveTo(x1, y1);
+    }
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    if(activeLayer.canvas){
+        updateLayer(activeLayer.id, {data: activeLayer.canvas.toDataURL()});
+    }
+  };
+
+  useEffect(() => {
+    if (!project.layers.length && containerRef.current) {
+      initProject(containerRef.current.clientWidth - 200, containerRef.current.clientHeight - 200);
+    }
+  }, [project.layers.length, initProject]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="flex-1 w-full h-full overflow-hidden"
+      onMouseDown={handleMouseDown}
+      onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
+      onMouseLeave={handleMouseUp}
+      onClick={handleMouseClick}
+    >
+      <canvas
+        ref={canvasRef}
+        className={cn(
+            "w-full h-full",
+            isPanning ? "cursor-grabbing" : (isDrawing || isSelecting) ? "cursor-crosshair" : "cursor-default",
+            activeTool === 'color-picker' && "cursor-crosshair",
+            (activeTool === 'brush' || activeTool === 'eraser') && "cursor-crosshair",
+        )}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,85 @@
+"use client";
+
+import React from "react";
+import { useEditorStore } from "@/lib/state";
+import { Button } from "@/components/ui/button";
+import { Plus, Trash2, Eye, EyeOff } from "lucide-react";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { cn } from "@/lib/utils";
+import Image from "next/image";
+
+export default function LayersPanel() {
+  const {
+    project,
+    activeLayerId,
+    setActiveLayerId,
+    addLayer,
+    removeLayer,
+    setLayerVisibility,
+  } = useEditorStore();
+
+  return (
+    <div className="flex flex-col flex-1">
+      <div className="flex items-center justify-between p-2 border-b">
+        <h2 className="text-lg font-semibold">Layers</h2>
+        <div className="flex gap-1">
+          <Button variant="ghost" size="icon" onClick={() => addLayer()}>
+            <Plus className="h-5 w-5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => activeLayerId && removeLayer(activeLayerId)}
+            disabled={!activeLayerId}
+          >
+            <Trash2 className="h-5 w-5" />
+          </Button>
+        </div>
+      </div>
+      <ScrollArea className="flex-1">
+        <div className="p-2 space-y-1">
+          {project.layers.map((layer) => (
+            <div
+              key={layer.id}
+              className={cn(
+                "flex items-center gap-2 p-2 rounded-md cursor-pointer hover:bg-muted/50",
+                activeLayerId === layer.id && "bg-muted"
+              )}
+              onClick={() => setActiveLayerId(layer.id)}
+            >
+              <div className="w-10 h-10 bg-card border rounded-sm overflow-hidden flex items-center justify-center">
+                {typeof layer.data === "string" && layer.data ? (
+                  <Image
+                    src={layer.data}
+                    alt={layer.name}
+                    width={40}
+                    height={40}
+                    className="object-contain"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-white opacity-10"></div>
+                )}
+              </div>
+              <span className="flex-1 truncate text-sm">{layer.name}</span>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLayerVisibility(layer.id, !layer.visible);
+                }}
+              >
+                {layer.visible ? (
+                  <Eye className="h-4 w-4" />
+                ) : (
+                  <EyeOff className="h-4 w-4 text-muted-foreground" />
+                )}
+              </Button>
+            </div>
+          ))}
+        </div>
+      </ScrollArea>
+    </div>
+  );
+}
