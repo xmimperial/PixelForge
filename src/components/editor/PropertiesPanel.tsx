@@ -15,6 +15,10 @@ import {
 } from "@/components/ui/select";
 import type { BlendMode } from "@/lib/types";
 import { Separator } from "@/components/ui/separator";
+import { Button } from "@/components/ui/button";
+import { Loader2, Sparkles } from "lucide-react";
+import { removeBackgroundImage } from "@/ai/flows/ai-background-removal";
+import { useToast } from "@/hooks/use-toast";
 
 const blendModes: BlendMode[] = [
   "normal", "multiply", "screen", "overlay", "darken", "lighten",
@@ -32,6 +36,7 @@ export default function PropertiesPanel() {
     activeLayerId,
     project,
     updateLayer,
+    updateLayerData,
     updateAdjustment,
     updateTextLayer,
     commitTextLayerUpdate,
@@ -40,6 +45,8 @@ export default function PropertiesPanel() {
   const activeLayer = project.layers.find((l) => l.id === activeLayerId);
 
   const [localOpacity, setLocalOpacity] = useState(activeLayer?.opacity ?? 1);
+  const [isRemovingBg, setIsRemovingBg] = useState(false);
+  const { toast } = useToast();
 
   useEffect(() => {
     if (activeLayer) {
@@ -84,6 +91,40 @@ export default function PropertiesPanel() {
         commitTextLayerUpdate(activeLayerId);
     }
   }
+
+  const handleRemoveBackground = async () => {
+    if (!activeLayer || activeLayer.type !== 'image' || !activeLayer.data) {
+        toast({
+            title: "Invalid layer",
+            description: "Please select an image layer with content.",
+            variant: "destructive",
+        });
+        return;
+    }
+
+    setIsRemovingBg(true);
+    try {
+        const result = await removeBackgroundImage({ imageDataUri: activeLayer.data });
+        if (result.processedImageDataUri) {
+            updateLayerData(activeLayer.id, result.processedImageDataUri);
+            toast({
+                title: "Background Removed",
+                description: "The AI has removed the background from your layer.",
+            });
+        } else {
+            throw new Error("The AI did not return an image.");
+        }
+    } catch (error) {
+        console.error(error);
+        toast({
+            title: "Background Removal Failed",
+            description: error instanceof Error ? error.message : "An unknown error occurred.",
+            variant: "destructive",
+        });
+    } finally {
+        setIsRemovingBg(false);
+    }
+  };
 
   const renderBrushProperties = () => (
     <div className="space-y-4">
@@ -257,26 +298,46 @@ export default function PropertiesPanel() {
     );
   };
 
-
   const showBrushProps = activeTool === 'brush' || activeTool === 'eraser';
-  const showTextProps = activeLayer?.type === 'text';
-  const showAdjustmentProps = activeLayer?.type === 'adjustment';
 
   return (
     <div className="p-4 border-b">
       <h2 className="text-lg font-semibold mb-4">Properties</h2>
       
-      {showBrushProps && renderBrushProperties()}
-      {showTextProps && renderTextProperties()}
-      {showAdjustmentProps && renderAdjustmentProperties()}
-      
-      {(showBrushProps || showTextProps || showAdjustmentProps) && activeLayer && <Separator className="my-4" />}
-      
-      {activeLayer && renderLayerProperties()}
-
-      {!showBrushProps && !activeLayer && (
-        <p className="text-sm text-muted-foreground">Select a layer or a tool to see properties.</p>
+      {showBrushProps && (
+        <>
+          {renderBrushProperties()}
+          <Separator className="my-4" />
+        </>
       )}
+      
+      {activeLayer ? (
+        <div className="space-y-4">
+          {activeLayer.type === 'text' && renderTextProperties()}
+          {activeLayer.type === 'adjustment' && renderAdjustmentProperties()}
+          
+          {(activeLayer.type === 'text' || activeLayer.type === 'adjustment') && (
+            <Separator className="my-4" />
+          )}
+
+          {renderLayerProperties()}
+          
+          {activeLayer.type === 'image' && (
+            <>
+              <Separator className="my-4" />
+              <div className="space-y-2">
+                <Label>AI Actions</Label>
+                <Button onClick={handleRemoveBackground} disabled={isRemovingBg} className="w-full">
+                    {isRemovingBg ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+                    Remove Background
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      ) : !showBrushProps ? (
+        <p className="text-sm text-muted-foreground">Select a layer or a tool to see properties.</p>
+      ) : null}
     </div>
   );
 }
