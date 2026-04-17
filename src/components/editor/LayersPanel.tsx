@@ -3,7 +3,7 @@
 import React from "react";
 import { useEditorStore } from "@/lib/state";
 import { Button } from "@/components/ui/button";
-import { Plus, Trash2, Eye, EyeOff, SlidersHorizontal } from "lucide-react";
+import { Plus, Trash2, Eye, EyeOff, SlidersHorizontal, Type } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
@@ -63,6 +63,8 @@ export default function LayersPanel() {
               <div className="w-10 h-10 bg-card border rounded-sm overflow-hidden flex items-center justify-center">
                 {layer.type === "adjustment" ? (
                   <SlidersHorizontal className="h-5 w-5 text-muted-foreground" />
+                ) : layer.type === "text" ? (
+                  <Type className="h-5 w-5 text-muted-foreground" />
                 ) : typeof layer.data === "string" && layer.data ? (
                   <Image
                     src={layer.data}

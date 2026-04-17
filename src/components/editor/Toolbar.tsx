@@ -12,6 +12,7 @@ import {
   Sparkles,
   Lasso,
   PaintBucket,
+  Type,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Tool } from "@/lib/types";
@@ -30,6 +31,7 @@ const tools: { name: Tool; icon: React.ElementType }[] = [
   { name: "selection", icon: RectangleVertical },
   { name: "lasso", icon: Lasso },
   { name: "fill", icon: PaintBucket },
+  { name: "text", icon: Type },
   { name: "color-picker", icon: Droplet },
 ];
 

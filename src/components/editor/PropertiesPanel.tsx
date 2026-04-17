@@ -5,6 +5,7 @@ import { useEditorStore } from "@/lib/state";
 import { Slider } from "@/components/ui/slider";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -32,6 +33,8 @@ export default function PropertiesPanel() {
     project,
     updateLayer,
     updateAdjustment,
+    updateTextLayer,
+    commitTextLayerUpdate,
   } = useEditorStore();
 
   const activeLayer = project.layers.find((l) => l.id === activeLayerId);
@@ -69,6 +72,18 @@ export default function PropertiesPanel() {
       updateAdjustment(activeLayerId, props);
     }
   };
+  
+  const handleTextPropertyChange = (props: Record<string, any>) => {
+     if (activeLayerId) {
+      updateTextLayer(activeLayerId, props);
+    }
+  }
+
+  const handleTextCommit = () => {
+    if(activeLayerId) {
+        commitTextLayerUpdate(activeLayerId);
+    }
+  }
 
   const renderBrushProperties = () => (
     <div className="space-y-4">
@@ -181,18 +196,62 @@ export default function PropertiesPanel() {
     }
     return null;
   };
+  
+  const renderTextProperties = () => {
+    if (!activeLayer || activeLayer.type !== 'text' || !activeLayer.textData) return null;
+    const { textData } = activeLayer;
+    return (
+      <div className="space-y-4">
+        <div>
+          <Label htmlFor="text-content">Content</Label>
+          <Textarea
+            id="text-content"
+            value={textData.content}
+            onChange={(e) => handleTextPropertyChange({ content: e.target.value })}
+            onBlur={handleTextCommit}
+          />
+        </div>
+        <div>
+          <Label htmlFor="font-size">Font Size: {textData.fontSize.toFixed(0)}</Label>
+          <Slider
+            id="font-size"
+            min={1}
+            max={500}
+            step={1}
+            value={[textData.fontSize]}
+            onValueChange={(value) => handleTextPropertyChange({ fontSize: value[0] })}
+            onValueCommit={handleTextCommit}
+          />
+        </div>
+        <div>
+          <Label htmlFor="text-color">Color</Label>
+          <Input
+            id="text-color"
+            type="color"
+            value={textData.color}
+            onChange={(e) => handleTextPropertyChange({ color: e.target.value })}
+            onBlur={handleTextCommit}
+            className="p-0 h-10 w-full"
+          />
+        </div>
+      </div>
+    );
+  };
+
 
   const showBrushProps = activeTool === 'brush' || activeTool === 'eraser';
+  const showTextProps = activeLayer?.type === 'text';
+  const showAdjustmentProps = activeLayer?.type === 'adjustment';
 
   return (
     <div className="p-4 border-b">
       <h2 className="text-lg font-semibold mb-4">Properties</h2>
       
       {showBrushProps && renderBrushProperties()}
+      {showTextProps && renderTextProperties()}
+      {showAdjustmentProps && renderAdjustmentProperties()}
       
-      {activeLayer?.type === 'adjustment' && renderAdjustmentProperties()}
-      
-      {(showBrushProps || activeLayer?.type === 'adjustment') && activeLayer && <Separator className="my-4" />}
+      {(showBrushProps || showTextProps || showAdjustmentProps) && activeLayer && <Separator className="my-4" />}
       
       {activeLayer && renderLayerProperties()}
 

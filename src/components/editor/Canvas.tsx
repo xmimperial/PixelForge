@@ -28,6 +28,7 @@ export default function Canvas() {
     setIsSelecting,
     addToHistory,
     initProject,
+    addTextLayer,
   } = useEditorStore();
 
   const [startPoint, setStartPoint] = useState<{ x: number; y: number } | null>(
@@ -61,14 +62,12 @@ export default function Canvas() {
     const projectX = (canvas.width - width * zoom) / 2 + pan.x;
     const projectY = (canvas.height - height * zoom) / 2 + pan.y;
 
-    // Create an offscreen canvas for compositing
     const offscreenCanvas = document.createElement("canvas");
     offscreenCanvas.width = width;
     offscreenCanvas.height = height;
     const offscreenCtx = offscreenCanvas.getContext("2d", { willReadFrequently: true });
     if (!offscreenCtx) return;
 
-    // Draw checkerboard background for the project area on the offscreen canvas
     const patternCanvas = document.createElement("canvas");
     const patternContext = patternCanvas.getContext("2d");
     const TILE_SIZE = 16;
@@ -87,7 +86,6 @@ export default function Canvas() {
       }
     }
 
-    // Temp canvas for filters
     const tempCanvas = document.createElement("canvas");
     tempCanvas.width = width;
     tempCanvas.height = height;
@@ -97,8 +95,16 @@ export default function Canvas() {
     [...project.layers].reverse().forEach((layer) => {
       if (!layer.visible) return;
 
+      if (layer.type === 'text' && layer.textData && layer.ctx && layer.canvas) {
+        const { ctx, canvas, textData } = layer;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.font = `${textData.fontSize}px ${textData.fontFamily}`;
+        ctx.fillStyle = textData.color;
+        ctx.textAlign = textData.align;
+        ctx.fillText(textData.content, textData.x, textData.y);
+      }
+
       if (layer.type === "adjustment" && layer.adjustment) {
-        // Apply adjustment to everything drawn so far on offscreen canvas
         tempCtx.clearRect(0, 0, width, height);
         tempCtx.drawImage(offscreenCanvas, 0, 0);
 
@@ -115,23 +121,20 @@ export default function Canvas() {
         
         offscreenCtx.filter = filterString.trim();
         offscreenCtx.drawImage(tempCanvas, 0, 0);
-        offscreenCtx.filter = "none"; // Reset for next layers
+        offscreenCtx.filter = "none";
 
       } else if (layer.canvas) {
-        // image or text layers
         offscreenCtx.globalAlpha = layer.opacity;
         offscreenCtx.globalCompositeOperation = layer.blendMode;
         offscreenCtx.drawImage(layer.canvas, 0, 0);
       }
     });
 
-    // Draw the final composited image to the main (visible) canvas
     ctx.save();
     ctx.translate(projectX, projectY);
     ctx.scale(zoom, zoom);
     ctx.drawImage(offscreenCanvas, 0, 0);
 
-    // Draw selection
     if (selection) {
       ctx.strokeStyle = "rgba(102, 166, 255, 1)";
       ctx.lineWidth = 1 / zoom;
@@ -352,6 +355,9 @@ export default function Canvas() {
     } else if (activeTool === "fill") {
       const { x, y } = getCanvasCoordinates(e);
       floodFill(Math.floor(x), Math.floor(y));
+    } else if (activeTool === 'text') {
+      const { x, y } = getCanvasCoordinates(e);
+      addTextLayer(x, y);
     }
   };
 
@@ -431,7 +437,8 @@ export default function Canvas() {
             : "cursor-default",
           activeTool === "color-picker" && "cursor-crosshair",
           (activeTool === "brush" || activeTool === "eraser" || activeTool === "fill") &&
-            "cursor-crosshair"
+            "cursor-crosshair",
+          activeTool === 'text' && 'cursor-text'
         )}
       />
     </div>

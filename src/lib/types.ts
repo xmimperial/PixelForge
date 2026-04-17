@@ -1,3 +1,5 @@
+"use client";
+
 export type Tool =
   | "move"
   | "brush"
@@ -42,15 +44,26 @@ export interface Adjustment {
   settings: Record<string, number>;
 }
 
+export interface TextData {
+  content: string;
+  fontFamily: string;
+  fontSize: number;
+  color: string;
+  align: "left" | "center" | "right";
+  x: number;
+  y: number;
+}
+
 export interface Layer {
   id: string;
-  name:string;
+  name: string;
   type: "image" | "text" | "adjustment";
   visible: boolean;
   opacity: number;
   blendMode: BlendMode;
   transform: Transform;
-  data: string | { text: string; color: string; fontSize: number }; // URL for image, object for text
+  data: string; // dataURL for image layers or rasterized text
+  textData?: TextData;
   adjustment?: Adjustment;
   canvas?: HTMLCanvasElement;
   ctx?: CanvasRenderingContext2D;
@@ -99,11 +112,14 @@ export interface EditorActions {
   initProject: (width: number, height: number, image?: HTMLImageElement) => void;
   setActiveTool: (tool: Tool) => void;
   addLayer: (image?: HTMLImageElement, name?: string) => void;
+  addTextLayer: (x: number, y: number) => void;
   addAdjustmentLayer: (adjustment: Adjustment) => void;
   removeLayer: (id: string) => void;
   setActiveLayerId: (id: string | null) => void;
   updateLayer: (id: string, newProps: Partial<Layer>) => void;
   updateLayerData: (id: string, dataUrl: string) => void;
+  updateTextLayer: (id: string, newTextData: Partial<TextData>) => void;
+  commitTextLayerUpdate: (id: string) => void;
   updateAdjustment: (layerId: string, settings: Record<string, number>) => void;
   setLayerVisibility: (id: string, visible: boolean) => void;
   reorderLayers: (fromIndex: number, toIndex: number) => void;

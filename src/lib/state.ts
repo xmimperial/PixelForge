@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { produce } from "immer";
-import type { EditorStore, Layer, Project, Adjustment } from "./types";
+import type { EditorStore, Layer, Project, Adjustment, TextData } from "./types";
 import { v4 as uuidv4 } from "uuid";
 
 const MAX_HISTORY = 50;
@@ -37,14 +37,17 @@ const createNewLayer = (
 const initializeLayerCanvas = (layer: Layer): Layer => {
   if (layer.canvas || layer.type === 'adjustment') return layer;
 
+  const { project } = useEditorStore.getState();
   const canvas = document.createElement("canvas");
+  canvas.width = project.width;
+  canvas.height = project.height;
   const ctx = canvas.getContext("2d");
 
   if (!ctx) return layer;
 
   const newLayer = { ...layer, canvas, ctx };
 
-  if (typeof newLayer.data === "string" && newLayer.data) {
+  if (newLayer.type === "image" && typeof newLayer.data === "string" && newLayer.data) {
     const img = new Image();
     img.onload = () => {
       canvas.width = img.width;
@@ -52,6 +55,21 @@ const initializeLayerCanvas = (layer: Layer): Layer => {
       ctx.drawImage(img, 0, 0);
     };
     img.src = newLayer.data;
+  } else if (newLayer.type === 'text' && newLayer.textData) {
+     const { textData } = newLayer;
+     ctx.font = `${textData.fontSize}px ${textData.fontFamily}`;
+     ctx.fillStyle = textData.color;
+     ctx.textAlign = textData.align;
+     ctx.fillText(textData.content, textData.x, textData.y);
+     if (!newLayer.data) {
+       newLayer.data = canvas.toDataURL();
+     } else {
+       const img = new Image();
+       img.onload = () => {
+         ctx.drawImage(img, 0, 0);
+       };
+       img.src = newLayer.data;
+     }
   }
   return newLayer;
 };
@@ -115,6 +133,40 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     );
     get().addToHistory(get().project);
   },
+  
+  addTextLayer: (x, y) => {
+    const textData: TextData = {
+      content: "New Text",
+      fontFamily: "sans-serif",
+      fontSize: 48,
+      color: get().brush.color,
+      align: 'left',
+      x,
+      y,
+    };
+
+    const newLayerData: Omit<Layer, 'canvas' | 'ctx'> = {
+      id: uuidv4(),
+      name: `Text Layer`,
+      type: "text",
+      visible: true,
+      opacity: 1,
+      blendMode: "normal",
+      transform: { x: 0, y: 0, scale: 1, rotation: 0 },
+      data: '',
+      textData,
+    };
+
+    const newLayer = initializeLayerCanvas(newLayerData as Layer);
+
+    set(
+      produce((draft: EditorStore) => {
+        draft.project.layers.unshift(newLayer);
+        draft.activeLayerId = newLayer.id;
+      })
+    );
+    get().addToHistory(get().project);
+  },
 
   addAdjustmentLayer: (adjustment) => {
     const name = `${
@@ -166,7 +218,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         }
       })
     );
-    // Note: for performance, some updates might not warrant a history entry
   },
 
   updateLayerData: (id, dataUrl) => {
@@ -191,6 +242,31 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         }
       })
     );
+    get().addToHistory(get().project);
+  },
+
+  updateTextLayer: (id, newTextData) => {
+    set(produce((draft: EditorStore) => {
+        const layer = draft.project.layers.find((l) => l.id === id);
+        if (layer && layer.type === 'text' && layer.textData) {
+            layer.textData = { ...layer.textData, ...newTextData };
+        }
+    }));
+  },
+
+  commitTextLayerUpdate: (id) => {
+    set(produce((draft: EditorStore) => {
+        const layer = draft.project.layers.find((l) => l.id === id);
+        if (layer && layer.type === 'text' && layer.textData && layer.ctx && layer.canvas) {
+            const { ctx, canvas, textData } = layer;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.font = `${textData.fontSize}px ${textData.fontFamily}`;
+            ctx.fillStyle = textData.color;
+            ctx.textAlign = textData.align;
+            ctx.fillText(textData.content, textData.x, textData.y);
+            layer.data = canvas.toDataURL();
+        }
+    }));
     get().addToHistory(get().project);
   },
 
@@ -244,12 +320,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   addToHistory: (state) => {
     set(
       produce((draft: EditorStore) => {
-        // If we are not at the end of history, truncate it
         if (draft.historyIndex < draft.history.length - 1) {
           draft.history = draft.history.slice(0, draft.historyIndex + 1);
         }
         draft.history.push(state);
-        // Limit history size
         if (draft.history.length > MAX_HISTORY) {
           draft.history.shift();
         }
@@ -261,19 +335,32 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   undo: () => {
     const { history, historyIndex } = get();
     if (historyIndex > 0) {
-      set({
-        historyIndex: historyIndex - 1,
-        project: history[historyIndex - 1],
-      });
+      const newProject = history[historyIndex - 1];
+      set(
+        produce((draft: EditorStore) => {
+          draft.historyIndex = historyIndex - 1;
+          draft.project = {
+            ...newProject,
+            layers: newProject.layers.map(l => ({ ...l, canvas: undefined, ctx: undefined }))
+          };
+        })
+      );
     }
   },
+
   redo: () => {
     const { history, historyIndex } = get();
     if (historyIndex < history.length - 1) {
-      set({
-        historyIndex: historyIndex + 1,
-        project: history[historyIndex + 1],
-      });
+       const newProject = history[historyIndex + 1];
+       set(
+         produce((draft: EditorStore) => {
+           draft.historyIndex = historyIndex + 1;
+           draft.project = {
+             ...newProject,
+             layers: newProject.layers.map(l => ({ ...l, canvas: undefined, ctx: undefined }))
+           };
+         })
+       );
     }
   },
 
@@ -282,11 +369,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 }));
 
 useEditorStore.subscribe((state, prevState) => {
-    if (state.project.layers !== prevState.project.layers && state.project.layers.some(l => !l.canvas && l.type !== 'adjustment')) {
-      useEditorStore.setState(
-        produce((draft: EditorStore) => {
-          draft.project.layers = draft.project.layers.map(initializeLayerCanvas);
-        })
-      );
-    }
-  });
+  if (state.project.layers !== prevState.project.layers && state.project.layers.some(l => !l.canvas && l.type !== 'adjustment')) {
+    useEditorStore.setState(
+      produce((draft: EditorStore) => {
+        draft.project.layers = draft.project.layers.map(layer => 
+          layer.canvas ? layer : initializeLayerCanvas(layer)
+        );
+      })
+    );
+  }
+});
