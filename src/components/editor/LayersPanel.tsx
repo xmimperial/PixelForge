@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { useEditorStore } from "@/lib/state";
 import { Button } from "@/components/ui/button";
 import { Plus, Trash2, Eye, EyeOff, SlidersHorizontal, Type } from "lucide-react";
@@ -17,7 +17,29 @@ export default function LayersPanel() {
     removeLayer,
     setLayerVisibility,
     addAdjustmentLayer,
+    reorderLayers,
   } = useEditorStore();
+
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+
+  const handleDragStart = (e: React.DragEvent<HTMLDivElement>, index: number) => {
+    setDraggedIndex(index);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>, toIndex: number) => {
+    e.preventDefault();
+    if (draggedIndex === null || draggedIndex === toIndex) {
+        setDraggedIndex(null);
+        return;
+    };
+    reorderLayers(draggedIndex, toIndex);
+    setDraggedIndex(null);
+  };
+  
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+  };
 
   return (
     <div className="flex flex-col flex-1">
@@ -50,34 +72,48 @@ export default function LayersPanel() {
         </div>
       </div>
       <ScrollArea className="flex-1">
-        <div className="p-2 space-y-1">
-          {project.layers.map((layer) => (
+        <div className="p-2 space-y-1" onDragOver={handleDragOver}>
+          {project.layers.map((layer, index) => (
             <div
               key={layer.id}
+              draggable
+              onDragStart={(e) => handleDragStart(e, index)}
+              onDrop={(e) => handleDrop(e, index)}
               className={cn(
-                "flex items-center gap-2 p-2 rounded-md cursor-pointer hover:bg-muted/50",
-                activeLayerId === layer.id && "bg-muted"
+                "flex items-center gap-2 p-2 rounded-md cursor-grab active:cursor-grabbing hover:bg-muted/50",
+                activeLayerId === layer.id && "bg-muted",
+                draggedIndex === index && "opacity-30"
               )}
               onClick={() => setActiveLayerId(layer.id)}
             >
-              <div className="w-10 h-10 bg-card border rounded-sm overflow-hidden flex items-center justify-center">
-                {layer.type === "adjustment" ? (
-                  <SlidersHorizontal className="h-5 w-5 text-muted-foreground" />
-                ) : layer.type === "text" ? (
-                  <Type className="h-5 w-5 text-muted-foreground" />
-                ) : typeof layer.data === "string" && layer.data ? (
-                  <Image
-                    src={layer.data}
-                    alt={layer.name}
-                    width={40}
-                    height={40}
-                    className="object-contain"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-white opacity-10"></div>
-                )}
+              <div className="w-10 h-10 bg-card border rounded-sm overflow-hidden flex items-center justify-center relative select-none">
+                 <div
+                    className="absolute inset-0"
+                    style={{
+                        backgroundColor: '#2a262d',
+                        backgroundImage:
+                        'linear-gradient(45deg, #1e1a21 25%, transparent 25%), linear-gradient(-45deg, #1e1a21 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1e1a21 75%), linear-gradient(-45deg, transparent 75%, #1e1a21 75%)',
+                        backgroundSize: '8px 8px',
+                        backgroundPosition: '0 0, 0 4px, 4px -4px, -4px 0px',
+                    }}
+                />
+                <div className="relative w-full h-full flex items-center justify-center">
+                    {layer.type === "adjustment" ? (
+                    <SlidersHorizontal className="h-5 w-5 text-muted-foreground" />
+                    ) : layer.type === "text" ? (
+                    <Type className="h-5 w-5 text-muted-foreground" />
+                    ) : typeof layer.data === "string" && layer.data ? (
+                    <Image
+                        src={layer.data}
+                        alt={layer.name}
+                        width={40}
+                        height={40}
+                        className="object-contain"
+                    />
+                    ) : null}
+                </div>
               </div>
-              <span className="flex-1 truncate text-sm">{layer.name}</span>
+              <span className="flex-1 truncate text-sm select-none">{layer.name}</span>
               <Button
                 variant="ghost"
                 size="icon"
