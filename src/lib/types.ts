@@ -65,6 +65,7 @@ export interface Layer {
   data: string; // dataURL for image layers or rasterized text
   textData?: TextData;
   adjustment?: Adjustment;
+  dirty?: number;
   canvas?: HTMLCanvasElement;
   ctx?: CanvasRenderingContext2D;
 }

@@ -17,6 +17,7 @@ export default function Canvas() {
     canvasState,
     setCanvasState,
     updateLayer,
+    updateLayerData,
     setBrushColor,
     isDrawing,
     setIsDrawing,
@@ -264,9 +265,15 @@ export default function Canvas() {
   };
 
   const handleMouseUp = () => {
-    if (isDrawing || isSelecting || isTransforming) {
+    if (isDrawing) {
+      const activeLayer = project.layers.find((l) => l.id === activeLayerId);
+      if (activeLayer?.canvas) {
+        updateLayerData(activeLayer.id, activeLayer.canvas.toDataURL());
+      }
+    } else if (isSelecting || isTransforming) {
       addToHistory(project);
     }
+    
     setIsDrawing(false);
     setIsPanning(false);
     setIsSelecting(false);
@@ -353,8 +360,7 @@ export default function Canvas() {
 
     ctx.putImageData(imageData, 0, 0);
 
-    updateLayer(activeLayer.id, { data: canvas.toDataURL() });
-    addToHistory(useEditorStore.getState().project);
+    updateLayerData(activeLayer.id, canvas.toDataURL());
   };
 
   const handleMouseClick = (e: React.MouseEvent) => {
@@ -425,9 +431,7 @@ export default function Canvas() {
     ctx.lineTo(x2 - transform.x, y2 - transform.y);
     ctx.stroke();
 
-    if (activeLayer.canvas) {
-      updateLayer(activeLayer.id, { data: activeLayer.canvas.toDataURL() });
-    }
+    updateLayer(activeLayer.id, { dirty: Date.now() });
   };
 
   useEffect(() => {
