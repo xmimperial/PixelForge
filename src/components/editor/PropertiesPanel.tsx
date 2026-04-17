@@ -13,19 +13,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { BlendMode } from "@/lib/types";
-import { debounce } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 
 const blendModes: BlendMode[] = [
-  "normal", "multiply", "screen", "overlay", "darken", "lighten", 
-  "color-dodge", "color-burn", "hard-light", "soft-light", "difference", 
+  "normal", "multiply", "screen", "overlay", "darken", "lighten",
+  "color-dodge", "color-burn", "hard-light", "soft-light", "difference",
   "exclusion", "hue", "saturation", "color", "luminosity"
 ];
-
-const debouncedUpdateLayer = debounce((id: string, props: any) => {
-  useEditorStore.getState().updateLayer(id, props);
-  useEditorStore.getState().addToHistory(useEditorStore.getState().project);
-}, 300);
 
 export default function PropertiesPanel() {
   const {
@@ -37,6 +31,7 @@ export default function PropertiesPanel() {
     activeLayerId,
     project,
     updateLayer,
+    updateAdjustment,
   } = useEditorStore();
 
   const activeLayer = project.layers.find((l) => l.id === activeLayerId);
@@ -55,20 +50,25 @@ export default function PropertiesPanel() {
       updateLayer(activeLayerId, { opacity: value[0] });
     }
   };
-  
+
   const handleOpacityCommit = (value: number[]) => {
     if (activeLayerId) {
-        debouncedUpdateLayer(activeLayerId, { opacity: value[0] });
-    }
-  };
-  
-  const handleBlendModeChange = (value: BlendMode) => {
-    if (activeLayerId) {
-        updateLayer(activeLayerId, { blendMode: value });
-        useEditorStore.getState().addToHistory(useEditorStore.getState().project);
+      useEditorStore.getState().addToHistory(useEditorStore.getState().project);
     }
   };
 
+  const handleBlendModeChange = (value: BlendMode) => {
+    if (activeLayerId) {
+      updateLayer(activeLayerId, { blendMode: value });
+      useEditorStore.getState().addToHistory(useEditorStore.getState().project);
+    }
+  };
+
+  const handleAdjustmentChange = (props: Record<string, number>) => {
+    if (activeLayer?.type === 'adjustment' && activeLayerId) {
+      updateAdjustment(activeLayerId, props);
+    }
+  };
 
   const renderBrushProperties = () => (
     <div className="space-y-4">
@@ -97,13 +97,13 @@ export default function PropertiesPanel() {
       <div>
         <Label htmlFor="brush-color">Brush Color</Label>
         <div className="relative">
-            <Input
-                id="brush-color"
-                type="color"
-                value={brush.color}
-                onChange={(e) => setBrushColor(e.target.value)}
-                className="p-0 h-10 w-full"
-            />
+          <Input
+            id="brush-color"
+            type="color"
+            value={brush.color}
+            onChange={(e) => setBrushColor(e.target.value)}
+            className="p-0 h-10 w-full"
+          />
         </div>
       </div>
     </div>
@@ -145,6 +145,42 @@ export default function PropertiesPanel() {
       </div>
     );
   };
+  
+  const renderAdjustmentProperties = () => {
+    if (!activeLayer || activeLayer.type !== 'adjustment' || !activeLayer.adjustment) return null;
+
+    const { type, settings } = activeLayer.adjustment;
+
+    if (type === 'brightness-contrast') {
+      return (
+        <div className="space-y-4">
+          <div>
+            <Label>Brightness: {settings.brightness?.toFixed(0) ?? 0}</Label>
+            <Slider
+              min={-100}
+              max={100}
+              step={1}
+              value={[settings.brightness ?? 0]}
+              onValueChange={(value) => handleAdjustmentChange({ brightness: value[0] })}
+              onValueCommit={() => useEditorStore.getState().addToHistory(useEditorStore.getState().project)}
+            />
+          </div>
+          <div>
+            <Label>Contrast: {settings.contrast?.toFixed(0) ?? 0}</Label>
+            <Slider
+              min={-100}
+              max={100}
+              step={1}
+              value={[settings.contrast ?? 0]}
+              onValueChange={(value) => handleAdjustmentChange({ contrast: value[0] })}
+              onValueCommit={() => useEditorStore.getState().addToHistory(useEditorStore.getState().project)}
+            />
+          </div>
+        </div>
+      );
+    }
+    return null;
+  };
 
   const showBrushProps = activeTool === 'brush' || activeTool === 'eraser';
 
@@ -154,12 +190,14 @@ export default function PropertiesPanel() {
       
       {showBrushProps && renderBrushProperties()}
       
-      {showBrushProps && activeLayer && <Separator className="my-4" />}
+      {activeLayer?.type === 'adjustment' && renderAdjustmentProperties()}
+      
+      {(showBrushProps || activeLayer?.type === 'adjustment') && activeLayer && <Separator className="my-4" />}
       
       {activeLayer && renderLayerProperties()}
 
       {!showBrushProps && !activeLayer && (
-        <p className="text-sm text-muted-foreground">Select a layer to see its properties.</p>
+        <p className="text-sm text-muted-foreground">Select a layer or a tool to see properties.</p>
       )}
     </div>
   );

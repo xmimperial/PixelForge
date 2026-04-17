@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { produce } from "immer";
-import type { EditorStore, Layer, Project } from "./types";
+import type { EditorStore, Layer, Project, Adjustment } from "./types";
 import { v4 as uuidv4 } from "uuid";
 
 const MAX_HISTORY = 50;
@@ -35,7 +35,7 @@ const createNewLayer = (
 };
 
 const initializeLayerCanvas = (layer: Layer): Layer => {
-  if (layer.canvas) return layer;
+  if (layer.canvas || layer.type === 'adjustment') return layer;
 
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
@@ -116,6 +116,31 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     get().addToHistory(get().project);
   },
 
+  addAdjustmentLayer: (adjustment) => {
+    const name = `${
+      adjustment.type.charAt(0).toUpperCase() + adjustment.type.slice(1)
+    } Adjustment`;
+    const newLayer: Layer = {
+      id: uuidv4(),
+      name,
+      type: "adjustment",
+      visible: true,
+      opacity: 1,
+      blendMode: "normal",
+      transform: { x: 0, y: 0, scale: 1, rotation: 0 },
+      data: "",
+      adjustment,
+    };
+
+    set(
+      produce((draft: EditorStore) => {
+        draft.project.layers.unshift(newLayer);
+        draft.activeLayerId = newLayer.id;
+      })
+    );
+    get().addToHistory(get().project);
+  },
+
   removeLayer: (id) => {
     set(
       produce((draft: EditorStore) => {
@@ -151,7 +176,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         if (layer) {
           layer.data = dataUrl;
           if (layer.canvas) {
-            const ctx = layer.canvas.getContext('2d');
+            const ctx = layer.canvas.getContext("2d");
             const img = new Image();
             img.onload = () => {
               if (ctx) {
@@ -160,13 +185,27 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
                 layer.canvas.height = img.height;
                 ctx.drawImage(img, 0, 0);
               }
-            }
+            };
             img.src = dataUrl;
           }
         }
       })
     );
     get().addToHistory(get().project);
+  },
+
+  updateAdjustment: (layerId, settings) => {
+    set(
+      produce((draft: EditorStore) => {
+        const layer = draft.project.layers.find((l) => l.id === layerId);
+        if (layer && layer.type === "adjustment" && layer.adjustment) {
+          layer.adjustment.settings = {
+            ...layer.adjustment.settings,
+            ...settings,
+          };
+        }
+      })
+    );
   },
 
   setLayerVisibility: (id, visible) => {
@@ -188,8 +227,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     get().addToHistory(get().project);
   },
 
-  setBrushSize: (size) =>
-    set(produce((draft) => (draft.brush.size = size))),
+  setBrushSize: (size) => set(produce((draft) => (draft.brush.size = size))),
   setBrushColor: (color) =>
     set(produce((draft) => (draft.brush.color = color))),
   setBrushOpacity: (opacity) =>
@@ -243,13 +281,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   closeGenerativeFill: () => set({ isGenerativeFillOpen: false }),
 }));
 
-// Initialize layers with canvases on load
 useEditorStore.subscribe((state, prevState) => {
-  if (state.project.layers !== prevState.project.layers && state.project.layers.some(l => !l.canvas)) {
-    useEditorStore.setState(
-      produce((draft: EditorStore) => {
-        draft.project.layers = draft.project.layers.map(initializeLayerCanvas);
-      })
-    );
-  }
-});
+    if (state.project.layers !== prevState.project.layers && state.project.layers.some(l => !l.canvas && l.type !== 'adjustment')) {
+      useEditorStore.setState(
+        produce((draft: EditorStore) => {
+          draft.project.layers = draft.project.layers.map(initializeLayerCanvas);
+        })
+      );
+    }
+  });

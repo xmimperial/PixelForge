@@ -30,7 +30,9 @@ export default function Canvas() {
     initProject,
   } = useEditorStore();
 
-  const [startPoint, setStartPoint] = useState<{ x: number; y: number } | null>(null);
+  const [startPoint, setStartPoint] = useState<{ x: number; y: number } | null>(
+    null
+  );
 
   const getCanvasCoordinates = (e: React.MouseEvent) => {
     const canvas = canvasRef.current;
@@ -50,52 +52,96 @@ export default function Canvas() {
     const { width, height } = project;
     canvas.width = containerRef.current?.clientWidth || width;
     canvas.height = containerRef.current?.clientHeight || height;
-    
+
     ctx.fillStyle = "#2a262d"; // A slightly different dark color
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const { zoom, pan } = canvasState;
-    
+
     const projectX = (canvas.width - width * zoom) / 2 + pan.x;
     const projectY = (canvas.height - height * zoom) / 2 + pan.y;
 
-    ctx.save();
-    ctx.translate(projectX, projectY);
-    ctx.scale(zoom, zoom);
-    
-    // Draw checkerboard background for the project area
-    const patternCanvas = document.createElement('canvas');
-    const patternContext = patternCanvas.getContext('2d');
+    // Create an offscreen canvas for compositing
+    const offscreenCanvas = document.createElement("canvas");
+    offscreenCanvas.width = width;
+    offscreenCanvas.height = height;
+    const offscreenCtx = offscreenCanvas.getContext("2d", { willReadFrequently: true });
+    if (!offscreenCtx) return;
+
+    // Draw checkerboard background for the project area on the offscreen canvas
+    const patternCanvas = document.createElement("canvas");
+    const patternContext = patternCanvas.getContext("2d");
     const TILE_SIZE = 16;
     patternCanvas.width = TILE_SIZE * 2;
     patternCanvas.height = TILE_SIZE * 2;
     if (patternContext) {
-        patternContext.fillStyle = '#1e1a21';
-        patternContext.fillRect(0, 0, patternCanvas.width, patternCanvas.height);
-        patternContext.fillStyle = '#2a262d';
-        patternContext.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
-        patternContext.fillRect(TILE_SIZE, TILE_SIZE, TILE_SIZE, TILE_SIZE);
-        const pattern = ctx.createPattern(patternCanvas, 'repeat');
-        if (pattern) {
-            ctx.fillStyle = pattern;
-            ctx.fillRect(0, 0, width, height);
-        }
+      patternContext.fillStyle = "#1e1a21";
+      patternContext.fillRect(0, 0, patternCanvas.width, patternCanvas.height);
+      patternContext.fillStyle = "#2a262d";
+      patternContext.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+      patternContext.fillRect(TILE_SIZE, TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      const pattern = offscreenCtx.createPattern(patternCanvas, "repeat");
+      if (pattern) {
+        offscreenCtx.fillStyle = pattern;
+        offscreenCtx.fillRect(0, 0, width, height);
+      }
     }
 
+    // Temp canvas for filters
+    const tempCanvas = document.createElement("canvas");
+    tempCanvas.width = width;
+    tempCanvas.height = height;
+    const tempCtx = tempCanvas.getContext("2d");
+    if (!tempCtx) return;
+
     [...project.layers].reverse().forEach((layer) => {
-      if (layer.visible && layer.canvas) {
-        ctx.globalAlpha = layer.opacity;
-        ctx.globalCompositeOperation = layer.blendMode;
-        ctx.drawImage(layer.canvas, 0, 0);
+      if (!layer.visible) return;
+
+      if (layer.type === "adjustment" && layer.adjustment) {
+        // Apply adjustment to everything drawn so far on offscreen canvas
+        tempCtx.clearRect(0, 0, width, height);
+        tempCtx.drawImage(offscreenCanvas, 0, 0);
+
+        offscreenCtx.clearRect(0, 0, width, height);
+
+        let filterString = "";
+        const { type, settings } = layer.adjustment;
+
+        if (type === "brightness-contrast") {
+          const brightness = 1 + (settings.brightness || 0) / 100;
+          const contrast = 1 + (settings.contrast || 0) / 100;
+          filterString += `brightness(${brightness}) contrast(${contrast}) `;
+        }
+        
+        offscreenCtx.filter = filterString.trim();
+        offscreenCtx.drawImage(tempCanvas, 0, 0);
+        offscreenCtx.filter = "none"; // Reset for next layers
+
+      } else if (layer.canvas) {
+        // image or text layers
+        offscreenCtx.globalAlpha = layer.opacity;
+        offscreenCtx.globalCompositeOperation = layer.blendMode;
+        offscreenCtx.drawImage(layer.canvas, 0, 0);
       }
     });
+
+    // Draw the final composited image to the main (visible) canvas
+    ctx.save();
+    ctx.translate(projectX, projectY);
+    ctx.scale(zoom, zoom);
+    ctx.drawImage(offscreenCanvas, 0, 0);
 
     // Draw selection rectangle
     if (selection) {
       ctx.strokeStyle = "rgba(102, 166, 255, 1)";
       ctx.lineWidth = 1 / zoom;
       ctx.setLineDash([4 / zoom, 2 / zoom]);
-      ctx.strokeRect(selection.x, selection.y, selection.width, selection.height);
+      ctx.strokeRect(
+        selection.x,
+        selection.y,
+        selection.width,
+        selection.height
+      );
       ctx.setLineDash([]);
     }
 
@@ -104,15 +150,15 @@ export default function Canvas() {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if(canvas) {
-        const handleWheel = (e: WheelEvent) => {
-            e.preventDefault();
-            const { zoom } = canvasState;
-            const newZoom = Math.max(0.1, Math.min(10, zoom - e.deltaY * 0.001));
-            setCanvasState({ zoom: newZoom });
-        };
-        canvas.addEventListener('wheel', handleWheel);
-        return () => canvas.removeEventListener('wheel', handleWheel);
+    if (canvas) {
+      const handleWheel = (e: WheelEvent) => {
+        e.preventDefault();
+        const { zoom } = canvasState;
+        const newZoom = Math.max(0.1, Math.min(10, zoom - e.deltaY * 0.001));
+        setCanvasState({ zoom: newZoom });
+      };
+      canvas.addEventListener("wheel", handleWheel);
+      return () => canvas.removeEventListener("wheel", handleWheel);
     }
   }, [canvasState, setCanvasState]);
 
@@ -138,7 +184,9 @@ export default function Canvas() {
 
   const handleMouseMove = (e: React.MouseEvent) => {
     if (isPanning) {
-      setCanvasState({ pan: { x: canvasState.pan.x + e.movementX, y: canvasState.pan.y + e.movementY }});
+      setCanvasState({
+        pan: { x: canvasState.pan.x + e.movementX, y: canvasState.pan.y + e.movementY },
+      });
       return;
     }
     const coords = getCanvasCoordinates(e);
@@ -164,58 +212,77 @@ export default function Canvas() {
     setIsSelecting(false);
     setStartPoint(null);
   };
-  
-  const handleMouseClick = (e: React.MouseEvent) => {
-    if (activeTool === 'color-picker') {
-        const { x, y } = getCanvasCoordinates(e);
-        const activeLayer = project.layers.find(l => l.id === activeLayerId);
-        if (activeLayer?.ctx) {
-            const pixel = activeLayer.ctx.getImageData(x, y, 1, 1).data;
-            const color = `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${pixel[3] / 255})`;
-            setBrushColor(color);
-            toast({ title: 'Color Picked', description: `Set brush color to ${color}` });
-        }
-    }
-  }
 
-  const drawOnLayer = (x1: number, y1: number, x2: number, y2: number, isStart = false) => {
-    const activeLayer = project.layers.find(l => l.id === activeLayerId);
+  const handleMouseClick = (e: React.MouseEvent) => {
+    if (activeTool === "color-picker") {
+      const { x, y } = getCanvasCoordinates(e);
+      const activeLayer = project.layers.find((l) => l.id === activeLayerId);
+      if (activeLayer?.ctx) {
+        const pixel = activeLayer.ctx.getImageData(x, y, 1, 1).data;
+        const color = `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${
+          pixel[3] / 255
+        })`;
+        setBrushColor(color);
+        toast({
+          title: "Color Picked",
+          description: `Set brush color to ${color}`,
+        });
+      }
+    }
+  };
+
+  const drawOnLayer = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    isStart = false
+  ) => {
+    const activeLayer = project.layers.find((l) => l.id === activeLayerId);
     if (!activeLayer?.ctx) {
-        if (!isDrawing) toast({ title: "No Layer Selected", description: "Please select or create a layer to draw on.", variant: 'destructive'});
-        return;
-    };
+      if (!isDrawing)
+        toast({
+          title: "No Layer Selected",
+          description: "Please select or create a layer to draw on.",
+          variant: "destructive",
+        });
+      return;
+    }
 
     const { ctx } = activeLayer;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
-    if (activeTool === 'eraser') {
-      ctx.globalCompositeOperation = 'destination-out';
+    if (activeTool === "eraser") {
+      ctx.globalCompositeOperation = "destination-out";
       ctx.lineWidth = brush.size;
     } else {
-      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalCompositeOperation = "source-over";
       ctx.strokeStyle = brush.color;
       ctx.lineWidth = brush.size;
       ctx.globalAlpha = brush.opacity;
     }
-    
+
     ctx.beginPath();
-    if(isStart) {
-        ctx.moveTo(x1, y1);
+    if (isStart) {
+      ctx.moveTo(x1, y1);
     } else {
-        ctx.moveTo(x1, y1);
+      ctx.moveTo(x1, y1);
     }
     ctx.lineTo(x2, y2);
     ctx.stroke();
 
-    if(activeLayer.canvas){
-        updateLayer(activeLayer.id, {data: activeLayer.canvas.toDataURL()});
+    if (activeLayer.canvas) {
+      updateLayer(activeLayer.id, { data: activeLayer.canvas.toDataURL() });
     }
   };
 
   useEffect(() => {
     if (!project.layers.length && containerRef.current) {
-      initProject(containerRef.current.clientWidth - 200, containerRef.current.clientHeight - 200);
+      initProject(
+        containerRef.current.clientWidth - 200,
+        containerRef.current.clientHeight - 200
+      );
     }
   }, [project.layers.length, initProject]);
 
@@ -232,10 +299,15 @@ export default function Canvas() {
       <canvas
         ref={canvasRef}
         className={cn(
-            "w-full h-full",
-            isPanning ? "cursor-grabbing" : (isDrawing || isSelecting) ? "cursor-crosshair" : "cursor-default",
-            activeTool === 'color-picker' && "cursor-crosshair",
-            (activeTool === 'brush' || activeTool === 'eraser') && "cursor-crosshair",
+          "w-full h-full",
+          isPanning
+            ? "cursor-grabbing"
+            : isDrawing || isSelecting
+            ? "cursor-crosshair"
+            : "cursor-default",
+          activeTool === "color-picker" && "cursor-crosshair",
+          (activeTool === "brush" || activeTool === "eraser") &&
+            "cursor-crosshair"
         )}
       />
     </div>

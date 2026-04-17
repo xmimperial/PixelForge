@@ -3,7 +3,7 @@
 import React from "react";
 import { useEditorStore } from "@/lib/state";
 import { Button } from "@/components/ui/button";
-import { Plus, Trash2, Eye, EyeOff } from "lucide-react";
+import { Plus, Trash2, Eye, EyeOff, SlidersHorizontal } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
@@ -16,6 +16,7 @@ export default function LayersPanel() {
     addLayer,
     removeLayer,
     setLayerVisibility,
+    addAdjustmentLayer,
   } = useEditorStore();
 
   return (
@@ -25,6 +26,18 @@ export default function LayersPanel() {
         <div className="flex gap-1">
           <Button variant="ghost" size="icon" onClick={() => addLayer()}>
             <Plus className="h-5 w-5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() =>
+              addAdjustmentLayer({
+                type: "brightness-contrast",
+                settings: { brightness: 0, contrast: 0 },
+              })
+            }
+          >
+            <SlidersHorizontal className="h-5 w-5" />
           </Button>
           <Button
             variant="ghost"
@@ -48,7 +61,9 @@ export default function LayersPanel() {
               onClick={() => setActiveLayerId(layer.id)}
             >
               <div className="w-10 h-10 bg-card border rounded-sm overflow-hidden flex items-center justify-center">
-                {typeof layer.data === "string" && layer.data ? (
+                {layer.type === "adjustment" ? (
+                  <SlidersHorizontal className="h-5 w-5 text-muted-foreground" />
+                ) : typeof layer.data === "string" && layer.data ? (
                   <Image
                     src={layer.data}
                     alt={layer.name}
