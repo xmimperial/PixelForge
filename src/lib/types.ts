@@ -37,7 +37,7 @@ export interface Transform {
   rotation: number;
 }
 
-export type AdjustmentType = "brightness-contrast";
+export type AdjustmentType = "brightness-contrast" | "gaussian-blur";
 
 export interface Adjustment {
   type: AdjustmentType;

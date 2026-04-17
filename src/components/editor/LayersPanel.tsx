@@ -4,6 +4,12 @@ import React, { useState } from "react";
 import { useEditorStore } from "@/lib/state";
 import { Button } from "@/components/ui/button";
 import { Plus, Trash2, Eye, EyeOff, SlidersHorizontal, Type } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
@@ -58,18 +64,35 @@ export default function LayersPanel() {
           <Button variant="ghost" size="icon" onClick={() => addLayer()}>
             <Plus className="h-5 w-5" />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() =>
-              addAdjustmentLayer({
-                type: "brightness-contrast",
-                settings: { brightness: 0, contrast: 0 },
-              })
-            }
-          >
-            <SlidersHorizontal className="h-5 w-5" />
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon">
+                <SlidersHorizontal className="h-5 w-5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem
+                onClick={() =>
+                  addAdjustmentLayer({
+                    type: "brightness-contrast",
+                    settings: { brightness: 0, contrast: 0 },
+                  })
+                }
+              >
+                Brightness/Contrast
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() =>
+                  addAdjustmentLayer({
+                    type: "gaussian-blur",
+                    settings: { radius: 5 },
+                  })
+                }
+              >
+                Gaussian Blur
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button 
             variant="ghost" 
             size="icon"

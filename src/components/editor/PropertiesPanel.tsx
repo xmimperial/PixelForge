@@ -194,6 +194,25 @@ export default function PropertiesPanel() {
         </div>
       );
     }
+
+    if (type === 'gaussian-blur') {
+      return (
+        <div className="space-y-4">
+          <div>
+            <Label>Radius: {settings.radius?.toFixed(1) ?? 0}px</Label>
+            <Slider
+              min={0}
+              max={50}
+              step={0.1}
+              value={[settings.radius ?? 0]}
+              onValueChange={(value) => handleAdjustmentChange({ radius: value[0] })}
+              onValueCommit={() => useEditorStore.getState().addToHistory(useEditorStore.getState().project)}
+            />
+          </div>
+        </div>
+      );
+    }
+    
     return null;
   };
   

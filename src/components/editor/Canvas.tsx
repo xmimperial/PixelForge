@@ -123,6 +123,11 @@ export default function Canvas() {
           const contrast = 1 + (settings.contrast || 0) / 100;
           filterString += `brightness(${brightness}) contrast(${contrast}) `;
         }
+
+        if (type === "gaussian-blur") {
+            const radius = settings.radius || 0;
+            filterString += `blur(${radius}px) `;
+        }
         
         offscreenCtx.filter = filterString.trim();
         offscreenCtx.drawImage(tempCanvas, 0, 0);

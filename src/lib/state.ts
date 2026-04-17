@@ -183,7 +183,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   addAdjustmentLayer: (adjustment) => {
     const name = `${
-      adjustment.type.charAt(0).toUpperCase() + adjustment.type.slice(1)
+      adjustment.type.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
     } Adjustment`;
     const newLayer: Layer = {
       id: uuidv4(),
@@ -394,7 +394,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       const projectFromHistory = history[newIndex];
       const newProject = {
           ...projectFromHistory,
-          layers: projectFromHistory.layers.map(l => initializeCanvases(l as Layer, projectFromHistory))
+          layers: projectFromHistory.layers.map((l: Layer) => initializeCanvases(l, projectFromHistory))
       };
       set({ project: newProject, historyIndex: newIndex });
     }
@@ -407,7 +407,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       const projectFromHistory = history[newIndex];
       const newProject = {
           ...projectFromHistory,
-          layers: projectFromHistory.layers.map(l => initializeCanvases(l as Layer, projectFromHistory))
+          layers: projectFromHistory.layers.map((l: Layer) => initializeCanvases(l, projectFromHistory))
       };
       set({ project: newProject, historyIndex: newIndex });
     }
