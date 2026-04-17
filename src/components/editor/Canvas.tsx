@@ -253,15 +253,95 @@ export default function Canvas() {
     setIsSelecting(false);
     setStartPoint(null);
   };
+  
+  const floodFill = (startX: number, startY: number) => {
+    const activeLayer = project.layers.find((l) => l.id === activeLayerId);
+    if (!activeLayer?.ctx || !activeLayer.canvas) {
+      toast({
+        title: "No Layer Selected",
+        description: "Please select or create a layer to draw on.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const { ctx, canvas } = activeLayer;
+    const { width, height } = canvas;
+
+    const imageData = ctx.getImageData(0, 0, width, height);
+    const data = imageData.data;
+
+    const tempCanvas = document.createElement("canvas");
+    tempCanvas.width = 1;
+    tempCanvas.height = 1;
+    const tempCtx = tempCanvas.getContext("2d");
+    if (!tempCtx) return;
+    tempCtx.fillStyle = brush.color;
+    tempCtx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = tempCtx.getImageData(0, 0, 1, 1).data;
+    const fillColor = [r, g, b, Math.floor(brush.opacity * 255)];
+
+    const startNodeOffset = (startY * width + startX) * 4;
+    const targetColor = [
+      data[startNodeOffset],
+      data[startNodeOffset + 1],
+      data[startNodeOffset + 2],
+      data[startNodeOffset + 3],
+    ];
+
+    if (
+      targetColor[0] === fillColor[0] &&
+      targetColor[1] === fillColor[1] &&
+      targetColor[2] === fillColor[2] &&
+      targetColor[3] === fillColor[3]
+    ) {
+      return;
+    }
+
+    const colorsMatch = (offset: number) => {
+      return (
+        data[offset] === targetColor[0] &&
+        data[offset + 1] === targetColor[1] &&
+        data[offset + 2] === targetColor[2] &&
+        data[offset + 3] === targetColor[3]
+      );
+    };
+
+    const pixelStack: [number, number][] = [[startX, startY]];
+
+    while (pixelStack.length > 0) {
+      const [x, y] = pixelStack.pop()!;
+      const currentOffset = (y * width + x) * 4;
+
+      if (x < 0 || x >= width || y < 0 || y >= height || !colorsMatch(currentOffset)) {
+        continue;
+      }
+
+      data[currentOffset] = fillColor[0];
+      data[currentOffset + 1] = fillColor[1];
+      data[currentOffset + 2] = fillColor[2];
+      data[currentOffset + 3] = fillColor[3];
+
+      pixelStack.push([x + 1, y]);
+      pixelStack.push([x - 1, y]);
+      pixelStack.push([x, y + 1]);
+      pixelStack.push([x, y - 1]);
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+
+    updateLayer(activeLayer.id, { data: canvas.toDataURL() });
+    addToHistory(useEditorStore.getState().project);
+  };
 
   const handleMouseClick = (e: React.MouseEvent) => {
     if (activeTool === "color-picker") {
       const { x, y } = getCanvasCoordinates(e);
       const activeLayer = project.layers.find((l) => l.id === activeLayerId);
       if (activeLayer?.ctx) {
-        const pixel = activeLayer.ctx.getImageData(x, y, 1, 1).data;
-        const color = `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${
-          pixel[3] / 255
+        const pixelData = activeLayer.ctx.getImageData(Math.floor(x), Math.floor(y), 1, 1).data;
+        const color = `rgba(${pixelData[0]}, ${pixelData[1]}, ${pixelData[2]}, ${
+          pixelData[3] / 255
         })`;
         setBrushColor(color);
         toast({
@@ -269,6 +349,9 @@ export default function Canvas() {
           description: `Set brush color to ${color}`,
         });
       }
+    } else if (activeTool === "fill") {
+      const { x, y } = getCanvasCoordinates(e);
+      floodFill(Math.floor(x), Math.floor(y));
     }
   };
 
@@ -347,7 +430,7 @@ export default function Canvas() {
             ? "cursor-crosshair"
             : "cursor-default",
           activeTool === "color-picker" && "cursor-crosshair",
-          (activeTool === "brush" || activeTool === "eraser") &&
+          (activeTool === "brush" || activeTool === "eraser" || activeTool === "fill") &&
             "cursor-crosshair"
         )}
       />

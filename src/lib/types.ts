@@ -7,7 +7,8 @@ export type Tool =
   | "text"
   | "pan"
   | "zoom"
-  | "color-picker";
+  | "color-picker"
+  | "fill";
 
 export type BlendMode =
   | "normal"
