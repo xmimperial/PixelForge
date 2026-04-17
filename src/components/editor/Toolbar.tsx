@@ -10,6 +10,7 @@ import {
   Move,
   Droplet,
   Sparkles,
+  Lasso,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Tool } from "@/lib/types";
@@ -26,6 +27,7 @@ const tools: { name: Tool; icon: React.ElementType }[] = [
   { name: "brush", icon: Paintbrush },
   { name: "eraser", icon: Eraser },
   { name: "selection", icon: RectangleVertical },
+  { name: "lasso", icon: Lasso },
   { name: "color-picker", icon: Droplet },
 ];
 

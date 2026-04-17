@@ -131,22 +131,35 @@ export default function Canvas() {
     ctx.scale(zoom, zoom);
     ctx.drawImage(offscreenCanvas, 0, 0);
 
-    // Draw selection rectangle
+    // Draw selection
     if (selection) {
       ctx.strokeStyle = "rgba(102, 166, 255, 1)";
       ctx.lineWidth = 1 / zoom;
       ctx.setLineDash([4 / zoom, 2 / zoom]);
-      ctx.strokeRect(
-        selection.x,
-        selection.y,
-        selection.width,
-        selection.height
-      );
+
+      if (selection.path && selection.path.length > 0) {
+        const path2D = new Path2D();
+        path2D.moveTo(selection.path[0].x, selection.path[0].y);
+        for(let i = 1; i < selection.path.length; i++) {
+          path2D.lineTo(selection.path[i].x, selection.path[i].y);
+        }
+        if(!isSelecting) {
+          path2D.closePath();
+        }
+        ctx.stroke(path2D);
+      } else {
+        ctx.strokeRect(
+          selection.x,
+          selection.y,
+          selection.width,
+          selection.height
+        );
+      }
       ctx.setLineDash([]);
     }
 
     ctx.restore();
-  }, [project, canvasState, selection]);
+  }, [project, canvasState, selection, isSelecting, activeTool]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -179,6 +192,15 @@ export default function Canvas() {
     } else if (activeTool === "selection") {
       setIsSelecting(true);
       setSelection({ x: coords.x, y: coords.y, width: 0, height: 0 });
+    } else if (activeTool === "lasso") {
+      setIsSelecting(true);
+      setSelection({
+        x: coords.x,
+        y: coords.y,
+        width: 0,
+        height: 0,
+        path: [coords],
+      });
     }
   };
 
@@ -194,17 +216,36 @@ export default function Canvas() {
       drawOnLayer(startPoint.x, startPoint.y, coords.x, coords.y);
       setStartPoint(coords);
     } else if (isSelecting && startPoint) {
-      setSelection({
-        x: Math.min(startPoint.x, coords.x),
-        y: Math.min(startPoint.y, coords.y),
-        width: Math.abs(coords.x - startPoint.x),
-        height: Math.abs(coords.y - startPoint.y),
-      });
+      if (activeTool === "selection") {
+        setSelection({
+          x: Math.min(startPoint.x, coords.x),
+          y: Math.min(startPoint.y, coords.y),
+          width: Math.abs(coords.x - startPoint.x),
+          height: Math.abs(coords.y - startPoint.y),
+        });
+      } else if (activeTool === "lasso" && selection?.path) {
+        const newPath = [...selection.path, coords];
+
+        const xs = newPath.map((p) => p.x);
+        const ys = newPath.map((p) => p.y);
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+
+        setSelection({
+          path: newPath,
+          x: minX,
+          y: minY,
+          width: maxX - minX,
+          height: maxY - minY,
+        });
+      }
     }
   };
 
   const handleMouseUp = () => {
-    if (isDrawing) {
+    if (isDrawing || isSelecting) {
       addToHistory(project);
     }
     setIsDrawing(false);

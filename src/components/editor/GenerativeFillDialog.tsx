@@ -66,7 +66,21 @@ export default function GenerativeFillDialog() {
       tempCtx.drawImage(activeLayer.canvas, 0, 0);
       
       // Clear the selected area to create transparency (the mask)
-      tempCtx.clearRect(selection.x, selection.y, selection.width, selection.height);
+      if (selection.path && selection.path.length > 1) {
+        const path2D = new Path2D();
+        path2D.moveTo(selection.path[0].x, selection.path[0].y);
+        for (let i = 1; i < selection.path.length; i++) {
+          path2D.lineTo(selection.path[i].x, selection.path[i].y);
+        }
+        path2D.closePath();
+        
+        tempCtx.save();
+        tempCtx.clip(path2D);
+        tempCtx.clearRect(0, 0, tempCanvas.width, tempCanvas.height);
+        tempCtx.restore();
+      } else if (selection) {
+        tempCtx.clearRect(selection.x, selection.y, selection.width, selection.height);
+      }
 
       const imageWithSelectionDataUri = tempCanvas.toDataURL();
 

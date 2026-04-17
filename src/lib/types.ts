@@ -3,6 +3,7 @@ export type Tool =
   | "brush"
   | "eraser"
   | "selection"
+  | "lasso"
   | "text"
   | "pan"
   | "zoom"
@@ -59,6 +60,7 @@ export interface Selection {
   y: number;
   width: number;
   height: number;
+  path?: { x: number; y: number }[];
 }
 
 export interface Project {
