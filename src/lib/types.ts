@@ -65,9 +65,13 @@ export interface Layer {
   data: string; // dataURL for image layers or rasterized text
   textData?: TextData;
   adjustment?: Adjustment;
+  mask?: string; // dataURL for the mask
+  maskEnabled?: boolean;
   dirty?: number;
   canvas?: HTMLCanvasElement;
   ctx?: CanvasRenderingContext2D;
+  maskCanvas?: HTMLCanvasElement;
+  maskCtx?: CanvasRenderingContext2D;
 }
 
 export interface Selection {
@@ -90,6 +94,7 @@ export interface EditorState {
   project: Project;
   activeTool: Tool;
   activeLayerId: string | null;
+  activeEditTarget: "layer" | "mask";
   selection: Selection | null;
   brush: {
     size: number;
@@ -119,6 +124,7 @@ export interface EditorActions {
   setActiveLayerId: (id: string | null) => void;
   updateLayer: (id: string, newProps: Partial<Layer>) => void;
   updateLayerData: (id: string, dataUrl: string) => void;
+  updateLayerMaskData: (id: string, dataUrl: string) => void;
   updateTextLayer: (id: string, newTextData: Partial<TextData>) => void;
   commitTextLayerUpdate: (id: string) => void;
   updateAdjustment: (layerId: string, settings: Record<string, number>) => void;
@@ -140,6 +146,9 @@ export interface EditorActions {
   addToHistory: (state: Project) => void;
   openGenerativeFill: () => void;
   closeGenerativeFill: () => void;
+  addLayerMask: (layerId: string) => void;
+  setLayerMaskEnabled: (layerId: string, enabled: boolean) => void;
+  setActiveEditTarget: (target: "layer" | "mask") => void;
 }
 
 export type EditorStore = EditorState & EditorActions;

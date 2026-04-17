@@ -14,10 +14,12 @@ export default function Canvas() {
     activeTool,
     brush,
     activeLayerId,
+    activeEditTarget,
     canvasState,
     setCanvasState,
     updateLayer,
     updateLayerData,
+    updateLayerMaskData,
     setBrushColor,
     isDrawing,
     setIsDrawing,
@@ -127,9 +129,25 @@ export default function Canvas() {
         offscreenCtx.filter = "none";
 
       } else if (layer.canvas) {
-        offscreenCtx.globalAlpha = layer.opacity;
-        offscreenCtx.globalCompositeOperation = layer.blendMode;
-        offscreenCtx.drawImage(layer.canvas, layer.transform.x, layer.transform.y);
+        if (layer.maskCanvas && layer.maskEnabled) {
+            const maskedLayerCanvas = document.createElement('canvas');
+            maskedLayerCanvas.width = width;
+            maskedLayerCanvas.height = height;
+            const maskedCtx = maskedLayerCanvas.getContext('2d');
+            if (maskedCtx) {
+                maskedCtx.drawImage(layer.canvas, layer.transform.x, layer.transform.y);
+                maskedCtx.globalCompositeOperation = 'destination-in';
+                maskedCtx.drawImage(layer.maskCanvas, layer.transform.x, layer.transform.y);
+                
+                offscreenCtx.globalAlpha = layer.opacity;
+                offscreenCtx.globalCompositeOperation = layer.blendMode;
+                offscreenCtx.drawImage(maskedLayerCanvas, 0, 0);
+            }
+        } else {
+            offscreenCtx.globalAlpha = layer.opacity;
+            offscreenCtx.globalCompositeOperation = layer.blendMode;
+            offscreenCtx.drawImage(layer.canvas, layer.transform.x, layer.transform.y);
+        }
       }
     });
 
@@ -267,8 +285,12 @@ export default function Canvas() {
   const handleMouseUp = () => {
     if (isDrawing) {
       const activeLayer = project.layers.find((l) => l.id === activeLayerId);
-      if (activeLayer?.canvas) {
-        updateLayerData(activeLayer.id, activeLayer.canvas.toDataURL());
+      if (activeLayer) {
+        if(activeEditTarget === 'mask' && activeLayer.maskCanvas){
+            updateLayerMaskData(activeLayer.id, activeLayer.maskCanvas.toDataURL());
+        } else if (activeEditTarget === 'layer' && activeLayer.canvas) {
+            updateLayerData(activeLayer.id, activeLayer.canvas.toDataURL());
+        }
       }
     } else if (isSelecting || isTransforming) {
       addToHistory(project);
@@ -283,22 +305,31 @@ export default function Canvas() {
   
   const floodFill = (startX: number, startY: number) => {
     const activeLayer = project.layers.find((l) => l.id === activeLayerId);
-    if (!activeLayer?.ctx || !activeLayer.canvas) {
+    if (!activeLayerId) {
+        toast({ title: "No Layer Selected", description: "Please select a layer.", variant: "destructive" });
+        return;
+    }
+
+    const isMaskEdit = activeEditTarget === 'mask';
+    const targetCanvas = isMaskEdit ? activeLayer?.maskCanvas : activeLayer?.canvas;
+    const targetCtx = isMaskEdit ? activeLayer?.maskCtx : activeLayer?.ctx;
+    
+    if (!targetCtx || !targetCanvas) {
       toast({
-        title: "No Layer Selected",
-        description: "Please select or create a layer to draw on.",
+        title: "No Layer or Mask Selected",
+        description: "Please select or create a layer/mask to draw on.",
         variant: "destructive",
       });
       return;
     }
 
-    const { ctx, canvas, transform } = activeLayer;
-    const { width, height } = canvas;
+    const { transform } = activeLayer;
+    const { width, height } = targetCanvas;
     
     const localX = Math.floor(startX - transform.x);
     const localY = Math.floor(startY - transform.y);
 
-    const imageData = ctx.getImageData(0, 0, width, height);
+    const imageData = targetCtx.getImageData(0, 0, width, height);
     const data = imageData.data;
 
     const tempCanvas = document.createElement("canvas");
@@ -358,9 +389,13 @@ export default function Canvas() {
       pixelStack.push([x, y - 1]);
     }
 
-    ctx.putImageData(imageData, 0, 0);
-
-    updateLayerData(activeLayer.id, canvas.toDataURL());
+    targetCtx.putImageData(imageData, 0, 0);
+    
+    if (isMaskEdit) {
+        updateLayerMaskData(activeLayerId, targetCanvas.toDataURL());
+    } else {
+        updateLayerData(activeLayerId, targetCanvas.toDataURL());
+    }
   };
 
   const handleMouseClick = (e: React.MouseEvent) => {
@@ -398,28 +433,41 @@ export default function Canvas() {
     isStart = false
   ) => {
     const activeLayer = project.layers.find((l) => l.id === activeLayerId);
-    if (!activeLayer?.ctx) {
+    if (!activeLayer) {
+        toast({ title: "No Layer Selected", variant: "destructive" });
+        return;
+    }
+    
+    const isMaskEdit = activeEditTarget === 'mask';
+    const targetCtx = isMaskEdit ? activeLayer.maskCtx : activeLayer.ctx;
+
+    if (!targetCtx) {
       if (!isDrawing)
         toast({
-          title: "No Layer Selected",
-          description: "Please select or create a layer to draw on.",
+          title: "No Drawable Target",
+          description: "Please select a layer or mask to draw on.",
           variant: "destructive",
         });
       return;
     }
 
-    const { ctx, transform } = activeLayer;
+    const { ctx, transform } = {ctx: targetCtx, transform: activeLayer.transform};
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
-    if (activeTool === "eraser") {
-      ctx.globalCompositeOperation = "destination-out";
-      ctx.lineWidth = brush.size;
+    if (activeTool === 'eraser' && !isMaskEdit) {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.lineWidth = brush.size;
     } else {
-      ctx.globalCompositeOperation = "source-over";
-      ctx.strokeStyle = brush.color;
-      ctx.lineWidth = brush.size;
-      ctx.globalAlpha = brush.opacity;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.lineWidth = brush.size;
+        ctx.globalAlpha = brush.opacity;
+
+        if (isMaskEdit && activeTool === 'eraser') {
+            ctx.strokeStyle = '#000000'; // Paint black to hide on mask
+        } else {
+            ctx.strokeStyle = brush.color; // Use selected color
+        }
     }
 
     ctx.beginPath();

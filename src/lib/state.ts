@@ -11,7 +11,7 @@ const createNewLayer = (
   name: string,
   image?: HTMLImageElement
 ): Omit<Layer, "canvas" | "ctx"> => {
-  const newLayer: Omit<Layer, "canvas" | "ctx"> = {
+  const newLayer: Omit<Layer, "canvas" | "ctx" | "maskCanvas" | "maskCtx"> = {
     id: uuidv4(),
     name,
     type: "image",
@@ -20,6 +20,7 @@ const createNewLayer = (
     blendMode: "normal",
     transform: { x: 0, y: 0, scale: 1, rotation: 0 },
     data: "",
+    maskEnabled: true,
   };
   if (image) {
     const canvas = document.createElement("canvas");
@@ -34,43 +35,55 @@ const createNewLayer = (
   return newLayer;
 };
 
-const initializeLayerCanvas = (layer: Layer, project: Project): Layer => {
-  if (layer.canvas || layer.type === 'adjustment') return layer;
+const initializeCanvases = (layer: Layer, project: Project): Layer => {
+    let newLayer = { ...layer };
 
-  const canvas = document.createElement("canvas");
-  canvas.width = project.width;
-  canvas.height = project.height;
-  const ctx = canvas.getContext("2d");
+    if (!layer.canvas && layer.type !== 'adjustment') {
+        const canvas = document.createElement("canvas");
+        canvas.width = project.width;
+        canvas.height = project.height;
+        const ctx = canvas.getContext("2d");
+        if(ctx) {
+            newLayer.canvas = canvas;
+            newLayer.ctx = ctx;
 
-  if (!ctx) return layer;
-
-  const newLayer = { ...layer, canvas, ctx };
-
-  if (newLayer.type === "image" && typeof newLayer.data === "string" && newLayer.data) {
-    const img = new Image();
-    img.onload = () => {
-      canvas.width = img.width;
-      canvas.height = img.height;
-      ctx.drawImage(img, 0, 0);
-    };
-    img.src = newLayer.data;
-  } else if (newLayer.type === 'text' && newLayer.textData) {
-     const { textData } = newLayer;
-     ctx.font = `${textData.fontSize}px ${textData.fontFamily}`;
-     ctx.fillStyle = textData.color;
-     ctx.textAlign = textData.align;
-     ctx.fillText(textData.content, textData.x, textData.y);
-     if (!newLayer.data) {
-       newLayer.data = canvas.toDataURL();
-     } else {
-       const img = new Image();
-       img.onload = () => {
-         ctx.drawImage(img, 0, 0);
-       };
-       img.src = newLayer.data;
-     }
-  }
-  return newLayer;
+            if (newLayer.type === "image" && typeof newLayer.data === "string" && newLayer.data) {
+                const img = new Image();
+                img.onload = () => {
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                    ctx.drawImage(img, 0, 0);
+                };
+                img.src = newLayer.data;
+            } else if (newLayer.type === 'text' && newLayer.textData) {
+                const { textData } = newLayer;
+                ctx.font = `${textData.fontSize}px ${textData.fontFamily}`;
+                ctx.fillStyle = textData.color;
+                ctx.textAlign = textData.align;
+                ctx.fillText(textData.content, textData.x, textData.y);
+            }
+        }
+    }
+    
+    if (!layer.maskCanvas && layer.mask) {
+        const maskCanvas = document.createElement("canvas");
+        maskCanvas.width = project.width;
+        maskCanvas.height = project.height;
+        const maskCtx = maskCanvas.getContext("2d");
+        if (maskCtx) {
+            newLayer.maskCanvas = maskCanvas;
+            newLayer.maskCtx = maskCtx;
+            const img = new Image();
+            img.onload = () => {
+                maskCanvas.width = img.width;
+                maskCanvas.height = img.height;
+                maskCtx.drawImage(img, 0, 0);
+            };
+            img.src = layer.mask;
+        }
+    }
+    
+    return newLayer;
 };
 
 export const useEditorStore = create<EditorStore>((set, get) => ({
@@ -83,6 +96,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
   activeTool: "brush",
   activeLayerId: null,
+  activeEditTarget: "layer",
   selection: null,
   brush: { size: 20, color: "#ffffff", opacity: 1 },
   canvasState: { zoom: 1, pan: { x: 0, y: 0 } },
@@ -104,7 +118,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     };
     if (image) {
       const baseLayer = createNewLayer("Background", image);
-      project.layers.push(initializeLayerCanvas(baseLayer as Layer, project));
+      project.layers.push(initializeCanvases(baseLayer as Layer, project));
     }
 
     set(
@@ -122,7 +136,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   addLayer: (image, name = `Layer ${get().project.layers.length + 1}`) => {
     const newLayerData = createNewLayer(name, image);
-    const newLayer = initializeLayerCanvas(newLayerData as Layer, get().project);
+    const newLayer = initializeCanvases(newLayerData as Layer, get().project);
 
     set(
       produce((draft: EditorStore) => {
@@ -156,7 +170,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       textData,
     };
 
-    const newLayer = initializeLayerCanvas(newLayerData as Layer, get().project);
+    const newLayer = initializeCanvases(newLayerData as Layer, get().project);
 
     set(
       produce((draft: EditorStore) => {
@@ -206,7 +220,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     get().addToHistory(get().project);
   },
 
-  setActiveLayerId: (id) => set({ activeLayerId: id }),
+  setActiveLayerId: (id) => set({ activeLayerId: id, activeEditTarget: 'layer' }),
+  setActiveEditTarget: (target) => set({ activeEditTarget: target }),
 
   updateLayer: (id, newProps) => {
     set(
@@ -225,19 +240,18 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         const layer = draft.project.layers.find((l) => l.id === id);
         if (layer) {
           layer.data = dataUrl;
-          if (layer.canvas) {
-            const ctx = layer.canvas.getContext("2d");
-            const img = new Image();
-            img.onload = () => {
-              if (ctx) {
-                ctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
-                layer.canvas.width = img.width;
-                layer.canvas.height = img.height;
-                ctx.drawImage(img, 0, 0);
-              }
-            };
-            img.src = dataUrl;
-          }
+        }
+      })
+    );
+    get().addToHistory(get().project);
+  },
+  
+  updateLayerMaskData: (id, dataUrl) => {
+    set(
+      produce((draft: EditorStore) => {
+        const layer = draft.project.layers.find((l) => l.id === id);
+        if (layer) {
+          layer.mask = dataUrl;
         }
       })
     );
@@ -303,6 +317,39 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     get().addToHistory(get().project);
   },
 
+  addLayerMask: (layerId) => {
+    set(produce((draft: EditorStore) => {
+      const layer = draft.project.layers.find(l => l.id === layerId);
+      if (layer && !layer.mask) {
+        const { width, height } = draft.project;
+        const maskCanvas = document.createElement('canvas');
+        maskCanvas.width = width;
+        maskCanvas.height = height;
+        const maskCtx = maskCanvas.getContext('2d');
+        if (maskCtx) {
+          maskCtx.fillStyle = 'white'; // Default mask is white (fully reveals layer)
+          maskCtx.fillRect(0, 0, width, height);
+          layer.mask = maskCanvas.toDataURL();
+          layer.maskCanvas = maskCanvas;
+          layer.maskCtx = maskCtx;
+          layer.maskEnabled = true;
+          draft.activeEditTarget = 'mask';
+        }
+      }
+    }));
+    get().addToHistory(get().project);
+  },
+
+  setLayerMaskEnabled: (layerId, enabled) => {
+    set(produce((draft: EditorStore) => {
+        const layer = draft.project.layers.find(l => l.id === layerId);
+        if (layer) {
+            layer.maskEnabled = enabled;
+        }
+    }));
+    get().addToHistory(get().project);
+  },
+
   setBrushSize: (size) => set(produce((draft) => (draft.brush.size = size))),
   setBrushColor: (color) =>
     set(produce((draft) => (draft.brush.color = color))),
@@ -325,7 +372,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         }
         
         const cleanProject = JSON.parse(JSON.stringify(state, (key, value) => {
-            if (key === 'canvas' || key === 'ctx') {
+            if (key === 'canvas' || key === 'ctx' || key === 'maskCanvas' || key === 'maskCtx') {
                 return undefined;
             }
             return value;
@@ -341,26 +388,26 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   undo: () => {
-    const { history, historyIndex } = get();
+    const { history, historyIndex, project } = get();
     if (historyIndex > 0) {
       const newIndex = historyIndex - 1;
       const projectFromHistory = history[newIndex];
       const newProject = {
           ...projectFromHistory,
-          layers: projectFromHistory.layers.map(l => initializeLayerCanvas(l as Layer, projectFromHistory))
+          layers: projectFromHistory.layers.map(l => initializeCanvases(l as Layer, projectFromHistory))
       };
       set({ project: newProject, historyIndex: newIndex });
     }
   },
 
   redo: () => {
-    const { history, historyIndex } = get();
+    const { history, historyIndex, project } = get();
     if (historyIndex < history.length - 1) {
       const newIndex = historyIndex + 1;
       const projectFromHistory = history[newIndex];
       const newProject = {
           ...projectFromHistory,
-          layers: projectFromHistory.layers.map(l => initializeLayerCanvas(l as Layer, projectFromHistory))
+          layers: projectFromHistory.layers.map(l => initializeCanvases(l as Layer, projectFromHistory))
       };
       set({ project: newProject, historyIndex: newIndex });
     }
@@ -375,12 +422,16 @@ useEditorStore.subscribe((state, prevState) => {
     useEditorStore.setState({ activeLayerId: state.project.layers[0].id });
   }
   
-  const hasUninitializedLayer = state.project.layers.some(l => !l.canvas && l.type !== 'adjustment');
-  if (state.project !== prevState.project && hasUninitializedLayer) {
-    const initializedProject = {
-      ...state.project,
-      layers: state.project.layers.map(l => initializeLayerCanvas(l, state.project))
-    };
-    useEditorStore.setState({ project: initializedProject });
+  if (state.project !== prevState.project) {
+    const hasUninitialized = state.project.layers.some(l => 
+        (l.type !== 'adjustment' && !l.canvas) || (l.mask && !l.maskCanvas)
+    );
+    if(hasUninitialized) {
+        const initializedProject = {
+            ...state.project,
+            layers: state.project.layers.map(l => initializeCanvases(l, state.project))
+        };
+        useEditorStore.setState({ project: initializedProject });
+    }
   }
 });
