@@ -413,6 +413,28 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }
   },
 
+  setProject: (project) => {
+    const projectWithCanvases = {
+        ...project,
+        layers: project.layers.map(l => initializeCanvases(l, project))
+    };
+    
+    const cleanProject = JSON.parse(JSON.stringify(project, (key, value) => {
+        if (key === 'canvas' || key === 'ctx' || key === 'maskCanvas' || key === 'maskCtx') {
+            return undefined;
+        }
+        return value;
+    }));
+
+    set(produce((draft: EditorStore) => {
+        draft.project = projectWithCanvases;
+        draft.activeLayerId = projectWithCanvases.layers[0]?.id || null;
+        draft.history = [cleanProject];
+        draft.historyIndex = 0;
+        draft.canvasState = { zoom: 1, pan: { x: 0, y: 0 } };
+    }));
+  },
+
   openGenerativeFill: () => set({ isGenerativeFillOpen: true }),
   closeGenerativeFill: () => set({ isGenerativeFillOpen: false }),
 }));

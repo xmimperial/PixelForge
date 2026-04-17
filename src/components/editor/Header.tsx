@@ -9,34 +9,115 @@ import {
   Undo,
   Redo,
   Sparkles,
+  Save,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "../ui/tooltip";
 
 export default function Header() {
-  const { initProject, project, undo, redo, historyIndex, history } = useEditorStore();
+  const {
+    initProject,
+    project,
+    undo,
+    redo,
+    historyIndex,
+    history,
+    addLayer,
+    setProject,
+  } = useEditorStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
   const handleImport = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          initProject(img.width, img.height, img);
-          toast({
-            title: "Image Imported",
-            description: `Started new project with ${file.name}.`,
-          });
+      if (file.type === "application/json") {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const projectData = JSON.parse(e.target?.result as string);
+            setProject(projectData);
+            toast({
+              title: "Project Loaded",
+              description: `Successfully loaded ${file.name}.`,
+            });
+          } catch (error) {
+            toast({
+              title: "Failed to load project",
+              description: "The selected file is not a valid project file.",
+              variant: "destructive",
+            });
+          }
         };
-        img.src = e.target?.result as string;
-      };
-      reader.readAsDataURL(file);
+        reader.readAsText(file);
+      } else if (file.type.startsWith("image/")) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            if (project.layers.length > 0) {
+              addLayer(img, file.name);
+              toast({
+                title: "Image Added",
+                description: `Added ${file.name} as a new layer.`,
+              });
+            } else {
+              initProject(img.width, img.height, img);
+              toast({
+                title: "Image Imported",
+                description: `Started new project with ${file.name}.`,
+              });
+            }
+          };
+          img.src = e.target?.result as string;
+        };
+        reader.readAsDataURL(file);
+      } else {
+        toast({
+          title: "Unsupported file type",
+          description: "Please select an image or a .json project file.",
+          variant: "destructive",
+        });
+      }
     }
     // Reset file input to allow importing the same file again
-    if(fileInputRef.current) fileInputRef.current.value = "";
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleSaveProject = () => {
+    const projectState = useEditorStore.getState().project;
+    const serializableProject = JSON.parse(
+      JSON.stringify(projectState, (key, value) => {
+        if (
+          key === "canvas" ||
+          key === "ctx" ||
+          key === "maskCanvas" ||
+          key === "maskCtx"
+        ) {
+          return undefined;
+        }
+        return value;
+      })
+    );
+
+    const dataStr =
+      "data:text/json;charset=utf-8," +
+      encodeURIComponent(JSON.stringify(serializableProject, null, 2));
+    const downloadAnchorNode = document.createElement("a");
+    downloadAnchorNode.setAttribute("href", dataStr);
+    downloadAnchorNode.setAttribute("download", `${project.name}.json`);
+    document.body.appendChild(downloadAnchorNode); // required for firefox
+    downloadAnchorNode.click();
+    downloadAnchorNode.remove();
+    toast({
+      title: "Project Saved",
+      description: "Your project has been saved locally.",
+    });
   };
 
   const handleExport = () => {
@@ -66,11 +147,11 @@ export default function Header() {
         description: "Your image has been downloaded.",
       });
     } else {
-        toast({
-            title: "Export Failed",
-            description: "Could not create image for export.",
-            variant: "destructive"
-        })
+      toast({
+        title: "Export Failed",
+        description: "Could not create image for export.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -82,59 +163,80 @@ export default function Header() {
       </div>
       <div className="flex items-center gap-2 ml-auto">
         <TooltipProvider>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => fileInputRef.current?.click()}
-                    >
-                        <FileUp className="h-5 w-5" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Import Image</TooltipContent>
-            </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon" onClick={handleSaveProject}>
+                <Save className="h-5 w-5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Save Project</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <FileUp className="h-5 w-5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Import Image or Project</TooltipContent>
+          </Tooltip>
         </TooltipProvider>
 
         <input
           type="file"
           ref={fileInputRef}
           className="hidden"
-          accept="image/png, image/jpeg"
+          accept="image/png, image/jpeg, .json"
           onChange={handleImport}
         />
 
         <TooltipProvider>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button variant="ghost" size="icon" onClick={handleExport}>
-                        <FileDown className="h-5 w-5" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Export as PNG</TooltipContent>
-            </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon" onClick={handleExport}>
+                <FileDown className="h-5 w-5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Export as PNG</TooltipContent>
+          </Tooltip>
         </TooltipProvider>
 
         <TooltipProvider>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button variant="ghost" size="icon" onClick={undo} disabled={historyIndex <= 0}>
-                        <Undo className="h-5 w-5" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Undo</TooltipContent>
-            </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={undo}
+                disabled={historyIndex <= 0}
+              >
+                <Undo className="h-5 w-5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Undo</TooltipContent>
+          </Tooltip>
         </TooltipProvider>
-        
+
         <TooltipProvider>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <Button variant="ghost" size="icon" onClick={redo} disabled={historyIndex >= history.length - 1}>
-                        <Redo className="h-5 w-5" />
-                    </Button>
-                </TooltipTrigger>
-                <TooltipContent>Redo</TooltipContent>
-            </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={redo}
+                disabled={historyIndex >= history.length - 1}
+              >
+                <Redo className="h-5 w-5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Redo</TooltipContent>
+          </Tooltip>
         </TooltipProvider>
       </div>
     </header>

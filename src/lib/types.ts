@@ -149,6 +149,7 @@ export interface EditorActions {
   addLayerMask: (layerId: string) => void;
   setLayerMaskEnabled: (layerId: string, enabled: boolean) => void;
   setActiveEditTarget: (target: "layer" | "mask") => void;
+  setProject: (project: Project) => void;
 }
 
 export type EditorStore = EditorState & EditorActions;
