@@ -34,10 +34,9 @@ const createNewLayer = (
   return newLayer;
 };
 
-const initializeLayerCanvas = (layer: Layer): Layer => {
+const initializeLayerCanvas = (layer: Layer, project: Project): Layer => {
   if (layer.canvas || layer.type === 'adjustment') return layer;
 
-  const { project } = useEditorStore.getState();
   const canvas = document.createElement("canvas");
   canvas.width = project.width;
   canvas.height = project.height;
@@ -105,7 +104,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     };
     if (image) {
       const baseLayer = createNewLayer("Background", image);
-      project.layers.push(initializeLayerCanvas(baseLayer as Layer));
+      project.layers.push(initializeLayerCanvas(baseLayer as Layer, project));
     }
 
     set(
@@ -123,7 +122,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   addLayer: (image, name = `Layer ${get().project.layers.length + 1}`) => {
     const newLayerData = createNewLayer(name, image);
-    const newLayer = initializeLayerCanvas(newLayerData as Layer);
+    const newLayer = initializeLayerCanvas(newLayerData as Layer, get().project);
 
     set(
       produce((draft: EditorStore) => {
@@ -157,7 +156,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       textData,
     };
 
-    const newLayer = initializeLayerCanvas(newLayerData as Layer);
+    const newLayer = initializeLayerCanvas(newLayerData as Layer, get().project);
 
     set(
       produce((draft: EditorStore) => {
@@ -291,6 +290,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         if (layer) layer.visible = visible;
       })
     );
+    get().addToHistory(get().project);
   },
 
   reorderLayers: (fromIndex, toIndex) => {
@@ -323,7 +323,15 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         if (draft.historyIndex < draft.history.length - 1) {
           draft.history = draft.history.slice(0, draft.historyIndex + 1);
         }
-        draft.history.push(state);
+        
+        const cleanProject = JSON.parse(JSON.stringify(state, (key, value) => {
+            if (key === 'canvas' || key === 'ctx') {
+                return undefined;
+            }
+            return value;
+        }));
+
+        draft.history.push(cleanProject);
         if (draft.history.length > MAX_HISTORY) {
           draft.history.shift();
         }
@@ -335,32 +343,26 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   undo: () => {
     const { history, historyIndex } = get();
     if (historyIndex > 0) {
-      const newProject = history[historyIndex - 1];
-      set(
-        produce((draft: EditorStore) => {
-          draft.historyIndex = historyIndex - 1;
-          draft.project = {
-            ...newProject,
-            layers: newProject.layers.map(l => ({ ...l, canvas: undefined, ctx: undefined }))
-          };
-        })
-      );
+      const newIndex = historyIndex - 1;
+      const projectFromHistory = history[newIndex];
+      const newProject = {
+          ...projectFromHistory,
+          layers: projectFromHistory.layers.map(l => initializeLayerCanvas(l as Layer, projectFromHistory))
+      };
+      set({ project: newProject, historyIndex: newIndex });
     }
   },
 
   redo: () => {
     const { history, historyIndex } = get();
     if (historyIndex < history.length - 1) {
-       const newProject = history[historyIndex + 1];
-       set(
-         produce((draft: EditorStore) => {
-           draft.historyIndex = historyIndex + 1;
-           draft.project = {
-             ...newProject,
-             layers: newProject.layers.map(l => ({ ...l, canvas: undefined, ctx: undefined }))
-           };
-         })
-       );
+      const newIndex = historyIndex + 1;
+      const projectFromHistory = history[newIndex];
+      const newProject = {
+          ...projectFromHistory,
+          layers: projectFromHistory.layers.map(l => initializeLayerCanvas(l as Layer, projectFromHistory))
+      };
+      set({ project: newProject, historyIndex: newIndex });
     }
   },
 
@@ -369,13 +371,16 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 }));
 
 useEditorStore.subscribe((state, prevState) => {
-  if (state.project.layers !== prevState.project.layers && state.project.layers.some(l => !l.canvas && l.type !== 'adjustment')) {
-    useEditorStore.setState(
-      produce((draft: EditorStore) => {
-        draft.project.layers = draft.project.layers.map(layer => 
-          layer.canvas ? layer : initializeLayerCanvas(layer)
-        );
-      })
-    );
+  if (state.project.layers.length > 0 && !state.activeLayerId) {
+    useEditorStore.setState({ activeLayerId: state.project.layers[0].id });
+  }
+  
+  const hasUninitializedLayer = state.project.layers.some(l => !l.canvas && l.type !== 'adjustment');
+  if (state.project !== prevState.project && hasUninitializedLayer) {
+    const initializedProject = {
+      ...state.project,
+      layers: state.project.layers.map(l => initializeLayerCanvas(l, state.project))
+    };
+    useEditorStore.setState({ project: initializedProject });
   }
 });
