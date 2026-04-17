@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import type { BlendMode } from "@/lib/types";
 import { debounce } from "@/lib/utils";
+import { Separator } from "@/components/ui/separator";
 
 const blendModes: BlendMode[] = [
   "normal", "multiply", "screen", "overlay", "darken", "lighten", 
@@ -145,11 +146,21 @@ export default function PropertiesPanel() {
     );
   };
 
+  const showBrushProps = activeTool === 'brush' || activeTool === 'eraser';
+
   return (
     <div className="p-4 border-b">
       <h2 className="text-lg font-semibold mb-4">Properties</h2>
-      {activeTool === "brush" || activeTool === "eraser" ? renderBrushProperties() : null}
-      {activeTool === "move" || activeTool === "selection" ? renderLayerProperties() : null}
+      
+      {showBrushProps && renderBrushProperties()}
+      
+      {showBrushProps && activeLayer && <Separator className="my-4" />}
+      
+      {activeLayer && renderLayerProperties()}
+
+      {!showBrushProps && !activeLayer && (
+        <p className="text-sm text-muted-foreground">Select a layer to see its properties.</p>
+      )}
     </div>
   );
 }
