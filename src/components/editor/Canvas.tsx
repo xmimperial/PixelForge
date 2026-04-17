@@ -26,6 +26,8 @@ export default function Canvas() {
     setSelection,
     isSelecting,
     setIsSelecting,
+    isTransforming,
+    setIsTransforming,
     addToHistory,
     initProject,
     addTextLayer,
@@ -126,7 +128,7 @@ export default function Canvas() {
       } else if (layer.canvas) {
         offscreenCtx.globalAlpha = layer.opacity;
         offscreenCtx.globalCompositeOperation = layer.blendMode;
-        offscreenCtx.drawImage(layer.canvas, 0, 0);
+        offscreenCtx.drawImage(layer.canvas, layer.transform.x, layer.transform.y);
       }
     });
 
@@ -204,6 +206,8 @@ export default function Canvas() {
         height: 0,
         path: [coords],
       });
+    } else if (activeTool === 'move' && activeLayerId) {
+        setIsTransforming(true);
     }
   };
 
@@ -215,6 +219,18 @@ export default function Canvas() {
       return;
     }
     const coords = getCanvasCoordinates(e);
+    if (isTransforming && activeLayerId) {
+        const activeLayer = project.layers.find(l => l.id === activeLayerId);
+        if (activeLayer) {
+            const newTransform = {
+                ...activeLayer.transform,
+                x: activeLayer.transform.x + e.movementX / canvasState.zoom,
+                y: activeLayer.transform.y + e.movementY / canvasState.zoom,
+            };
+            updateLayer(activeLayerId, { transform: newTransform });
+        }
+        return;
+    }
     if (isDrawing && startPoint) {
       drawOnLayer(startPoint.x, startPoint.y, coords.x, coords.y);
       setStartPoint(coords);
@@ -248,12 +264,13 @@ export default function Canvas() {
   };
 
   const handleMouseUp = () => {
-    if (isDrawing || isSelecting) {
+    if (isDrawing || isSelecting || isTransforming) {
       addToHistory(project);
     }
     setIsDrawing(false);
     setIsPanning(false);
     setIsSelecting(false);
+    setIsTransforming(false);
     setStartPoint(null);
   };
   
@@ -268,8 +285,11 @@ export default function Canvas() {
       return;
     }
 
-    const { ctx, canvas } = activeLayer;
+    const { ctx, canvas, transform } = activeLayer;
     const { width, height } = canvas;
+    
+    const localX = Math.floor(startX - transform.x);
+    const localY = Math.floor(startY - transform.y);
 
     const imageData = ctx.getImageData(0, 0, width, height);
     const data = imageData.data;
@@ -284,7 +304,7 @@ export default function Canvas() {
     const [r, g, b] = tempCtx.getImageData(0, 0, 1, 1).data;
     const fillColor = [r, g, b, Math.floor(brush.opacity * 255)];
 
-    const startNodeOffset = (startY * width + startX) * 4;
+    const startNodeOffset = (localY * width + localX) * 4;
     const targetColor = [
       data[startNodeOffset],
       data[startNodeOffset + 1],
@@ -310,7 +330,7 @@ export default function Canvas() {
       );
     };
 
-    const pixelStack: [number, number][] = [[startX, startY]];
+    const pixelStack: [number, number][] = [[localX, localY]];
 
     while (pixelStack.length > 0) {
       const [x, y] = pixelStack.pop()!;
@@ -342,7 +362,10 @@ export default function Canvas() {
       const { x, y } = getCanvasCoordinates(e);
       const activeLayer = project.layers.find((l) => l.id === activeLayerId);
       if (activeLayer?.ctx) {
-        const pixelData = activeLayer.ctx.getImageData(Math.floor(x), Math.floor(y), 1, 1).data;
+        const { transform } = activeLayer;
+        const localX = Math.floor(x - transform.x);
+        const localY = Math.floor(y - transform.y);
+        const pixelData = activeLayer.ctx.getImageData(localX, localY, 1, 1).data;
         const color = `rgba(${pixelData[0]}, ${pixelData[1]}, ${pixelData[2]}, ${
           pixelData[3] / 255
         })`;
@@ -354,7 +377,7 @@ export default function Canvas() {
       }
     } else if (activeTool === "fill") {
       const { x, y } = getCanvasCoordinates(e);
-      floodFill(Math.floor(x), Math.floor(y));
+      floodFill(x, y);
     } else if (activeTool === 'text') {
       const { x, y } = getCanvasCoordinates(e);
       addTextLayer(x, y);
@@ -379,7 +402,7 @@ export default function Canvas() {
       return;
     }
 
-    const { ctx } = activeLayer;
+    const { ctx, transform } = activeLayer;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
@@ -395,11 +418,11 @@ export default function Canvas() {
 
     ctx.beginPath();
     if (isStart) {
-      ctx.moveTo(x1, y1);
+      ctx.moveTo(x1 - transform.x, y1 - transform.y);
     } else {
-      ctx.moveTo(x1, y1);
+      ctx.moveTo(x1 - transform.x, y1 - transform.y);
     }
-    ctx.lineTo(x2, y2);
+    ctx.lineTo(x2 - transform.x, y2 - transform.y);
     ctx.stroke();
 
     if (activeLayer.canvas) {
@@ -432,6 +455,8 @@ export default function Canvas() {
           "w-full h-full",
           isPanning
             ? "cursor-grabbing"
+            : activeTool === 'move' && activeLayerId
+            ? 'cursor-move'
             : isDrawing || isSelecting
             ? "cursor-crosshair"
             : "cursor-default",
